@@ -268,11 +268,18 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
     const [dateCasting, setDateCasting] = useState('');
     const [sampleDescription, setSampleDescription] = useState('');
     const [gradeRequired, setGradeRequired] = useState(false);
+    // Fields the lab's own wizard requires beyond this screen (e.g. a report due date):
+    // the server lists them in the wizard data; shown below and sent as extra_values.
+    const [requiredFields, setRequiredFields] = useState<any[]>([]);
+    const [extraValues, setExtraValues] = useState<Record<string, any>>({});
+    const [datePickerField, setDatePickerField] = useState<string | null>(null);
 
     const [showCastingDatePicker, setShowCastingDatePicker] = useState(false);
 
     // Fetch wizard data (cascading options)
-    const fetchWizardData = useCallback(async (disciplineId?: number, groupId?: number, materialId?: number) => {
+    // applyDefaults: 'open' = new sample just opened, 'material' = material just picked;
+    // then the lab's own prefills (lab location, casting, default parameters) are applied.
+    const fetchWizardData = useCallback(async (disciplineId?: number, groupId?: number, materialId?: number, applyDefaults?: 'open' | 'material') => {
         try {
             setLoadingOptions(true);
             const sessionId = await SecureStore.getItemAsync('session_id');
@@ -311,6 +318,25 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
                 else if (!materialId) setParameters([]);
                 if (d.grade_required !== undefined) setGradeRequired(d.grade_required);
                 if (d.lab_locations) setLabLocations(d.lab_locations);
+                if (Array.isArray(d.required_fields)) {
+                    setRequiredFields(d.required_fields);
+                    setExtraValues((prev) => {
+                        const next: Record<string, any> = {};
+                        for (const f of d.required_fields) {
+                            next[f.name] = prev[f.name] ?? (f.value === false ? '' : f.value);
+                        }
+                        return next;
+                    });
+                }
+                const v = d.values || {};
+                if (applyDefaults === 'open' && v.lab_location_id) {
+                    const loc = (d.lab_locations || []).find((l: any) => l.id === v.lab_location_id);
+                    if (loc) setLabLocation(loc);
+                }
+                if (applyDefaults === 'material') {
+                    if (typeof v.casting === 'boolean') setCasting(v.casting);
+                    if (Array.isArray(v.parameter_ids)) setSelectedParamIds(v.parameter_ids);
+                }
             }
         } catch (err) {
             console.error('fetchWizardData error:', err);
@@ -356,7 +382,12 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
                 if (s.size_id) setSize({ id: s.size_id[0], name: s.size_id[1] });
                 if (s.lab_location) setLabLocation({ id: s.lab_location[0], name: s.lab_location[1] });
 
-                if (s.parameters && Array.isArray(s.parameters)) setSelectedParamIds(s.parameters);
+                // record_read may return x2many items as records ({id, ...}) or [id, name] pairs
+                if (s.parameters && Array.isArray(s.parameters)) {
+                    setSelectedParamIds(s.parameters
+                        .map((p: any) => (typeof p === 'number' ? p : Array.isArray(p) ? p[0] : p?.id))
+                        .filter((id: any) => typeof id === 'number'));
+                }
                 
                 setBrand(s.brand || '');
                 setSampleCondition(s.sample_condition || 'satisfactory');
@@ -365,6 +396,15 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
                 setDaysCasting(s.days_casting ? String(s.days_casting) : '3');
                 setDateCasting(s.date_casting || '');
                 setSampleDescription(s.sample_description || '');
+                // Lab-required extra fields: show the sample's own value where it has one
+                setExtraValues((prev) => {
+                    const next = { ...prev };
+                    for (const k of Object.keys(prev)) {
+                        const sv = s[k];
+                        if (sv !== undefined && sv !== false && sv !== null) next[k] = Array.isArray(sv) ? sv[0] : sv;
+                    }
+                    return next;
+                });
             }
         } catch (err) {
             console.error('fetchSampleData error:', err);
@@ -379,7 +419,8 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
             if (editMode && editSampleId) {
                 fetchSampleData();
             } else {
-                fetchWizardData();
+                fetchWizardData(undefined, undefined, undefined, 'open');
+                setRequiredFields([]); setExtraValues({});
                 // Reset form
                 setDiscipline(null); setGroup(null); setMaterial(null);
                 setGrade(null); setSize(null); setSelectedParamIds([]);
@@ -414,7 +455,7 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
         setGrade(null); setSize(null); setSelectedParamIds([]);
         setGrades([]); setSizes([]); setParameters([]);
         if (val?.casting_required) setCasting(true);
-        if (val && discipline && group) fetchWizardData(discipline.id, group.id, val.id);
+        if (val && discipline && group) fetchWizardData(discipline.id, group.id, val.id, 'material');
     };
 
     const handleSubmit = async () => {
@@ -448,6 +489,14 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
                 sample_description: sampleDescription,
                 lab_location_id: labLocation?.id || false,
             };
+            if (requiredFields.length > 0) {
+                const extra: Record<string, any> = {};
+                for (const f of requiredFields) {
+                    const val = extraValues[f.name];
+                    if (val !== '' && val !== undefined && val !== null) extra[f.name] = val;
+                }
+                params.extra_values = extra;
+            }
 
             if (editMode) {
                 params.sample_id = editSampleId;
@@ -481,6 +530,77 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
         } finally {
             setSubmitting(false);
         }
+    };
+
+    const setExtra = (name: string, value: any) => setExtraValues((prev) => ({ ...prev, [name]: value }));
+
+    // A field the lab's wizard requires that this screen doesn't otherwise collect.
+    const renderExtraField = (f: any) => {
+        const label = `${f.label} *`;
+        const value = extraValues[f.name];
+        if (f.type === 'date') {
+            return (
+                <View key={f.name} style={wizStyles.fieldContainer}>
+                    <Text style={wizStyles.label}>{label}</Text>
+                    <TouchableOpacity disabled={isConfirmed} onPress={() => setDatePickerField(f.name)}>
+                        <View pointerEvents="none">
+                            <TextInput style={wizStyles.input} value={value || ''} editable={false} placeholder="YYYY-MM-DD" />
+                        </View>
+                    </TouchableOpacity>
+                    {datePickerField === f.name && (
+                        <DateTimePicker
+                            value={value ? new Date(value) : new Date()}
+                            mode="date"
+                            display="default"
+                            onChange={(event, selectedDate) => {
+                                setDatePickerField(Platform.OS === 'ios' ? f.name : null);
+                                if (selectedDate && event.type !== 'dismissed') {
+                                    const yyyy = selectedDate.getFullYear();
+                                    const mm = String(selectedDate.getMonth() + 1).padStart(2, '0');
+                                    const dd = String(selectedDate.getDate()).padStart(2, '0');
+                                    setExtra(f.name, `${yyyy}-${mm}-${dd}`);
+                                }
+                            }}
+                        />
+                    )}
+                </View>
+            );
+        }
+        if (f.type === 'boolean') {
+            return (
+                <View key={f.name} style={[wizStyles.fieldContainer, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+                    <Text style={wizStyles.label}>{label}</Text>
+                    <Switch value={!!value} onValueChange={(v) => setExtra(f.name, v)} trackColor={{ true: COLORS.primary }} disabled={isConfirmed} />
+                </View>
+            );
+        }
+        if (f.type === 'many2one' || f.type === 'selection') {
+            const options = f.options || [];
+            return (
+                <WizardDropdown
+                    key={f.name}
+                    label={label}
+                    options={options}
+                    value={options.find((o: any) => o.id === value) || null}
+                    onChange={(o: any) => setExtra(f.name, o?.id ?? '')}
+                    placeholder={`Select ${f.label}`}
+                    readonly={isConfirmed}
+                />
+            );
+        }
+        const numeric = ['integer', 'float', 'monetary'].includes(f.type);
+        return (
+            <View key={f.name} style={wizStyles.fieldContainer}>
+                <Text style={wizStyles.label}>{label}</Text>
+                <TextInput
+                    style={wizStyles.input}
+                    value={value === undefined || value === null || value === false ? '' : String(value)}
+                    onChangeText={(t) => setExtra(f.name, numeric ? (t === '' ? '' : Number(t)) : t)}
+                    keyboardType={numeric ? 'numeric' : 'default'}
+                    editable={!isConfirmed}
+                />
+            </View>
+        );
     };
 
     return (
@@ -562,6 +682,7 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
                                 editable={!isConfirmed}
                             />
                         </View>
+                        {requiredFields.map((f: any) => renderExtraField(f))}
                     </View>
 
                     <Text style={wizStyles.sectionTitle}>Casting</Text>

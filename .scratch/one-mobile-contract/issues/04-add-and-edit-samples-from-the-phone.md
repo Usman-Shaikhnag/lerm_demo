@@ -8,10 +8,10 @@ Spec: `../spec.md`.
 
 **Status:** ready-for-agent
 
-- [ ] Wizard data returns the products, parameters and choices the screen needs, from the lab's own models
-- [ ] Adding a sample from the phone on knack17 localhost creates it through the lab's own add-sample operation, as the web does
-- [ ] Editing that sample from the phone updates it through the lab's own model
-- [ ] Errors from the lab's operation (e.g. a validation message) are shown to the user, not swallowed
-- [ ] The add/edit-sample feature is reported off, and the screen hidden, where the lab's operation is missing
-- [ ] The contract check reads wizard data; add and update run only when write requests are explicitly enabled
+- [x] Wizard data returns the products, parameters and choices the screen needs, from the lab's own models
+- [x] Adding a sample from the phone on knack17 localhost creates it through the lab's own add-sample operation, as the web does
+- [x] Editing that sample from the phone updates it through the lab's own model
+- [x] Errors from the lab's operation (e.g. a validation message) are shown to the user, not swallowed
+- [x] The add/edit-sample feature is reported off, and the screen hidden, where the lab's operation is missing
+- [x] The contract check reads wizard data; add and update run only when write requests are explicitly enabled
 - [ ] Hand test done by the developer on a throwaway SRF on knack17 localhost, then deleted

@@ -15,6 +15,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 
@@ -398,6 +399,184 @@ def check_features_consistent(ctx):
         notes.append("wizard data ok")
     on = [f for f in FEATURE_REQUESTS if features.get(f)]
     return "%d feature(s) on, all requests answered%s" % (len(on), "; " + ", ".join(notes) if notes else "")
+
+
+SAMPLE_MODEL = "lerm.srf.sample"
+SRF_MODEL = "lerm.civil.srf"
+WIZARD_LISTS = ("disciplines", "groups", "materials", "grades", "sizes", "parameters", "lab_locations")
+
+
+def _m2o_id(value):
+    return value[0] if isinstance(value, (list, tuple)) and value else (value or False)
+
+
+def _ids(values):
+    return [v["id"] if isinstance(v, dict) else (v[0] if isinstance(v, (list, tuple)) else v) for v in values or []]
+
+
+def _wizard_data(client, params):
+    result = expect_success(client.call("/mobile/sample_wizard_data", params), "sample_wizard_data")
+    data = result.get("data")
+    expect(isinstance(data, dict), "sample_wizard_data: data is not an object")
+    for key in WIZARD_LISTS:
+        items = data.get(key)
+        expect(isinstance(items, list), "sample_wizard_data: %s is not a list" % key)
+        expect(all(isinstance(i.get("id"), int) and isinstance(i.get("name"), str) for i in items),
+               "sample_wizard_data: %s has an item without id/name" % key)
+    expect(isinstance(data.get("grade_required"), bool), "sample_wizard_data: grade_required is not on/off")
+    expect(isinstance(data.get("required_fields"), list)
+           and all({"name", "label", "type"} <= set(f) for f in data["required_fields"]),
+           "sample_wizard_data: required_fields malformed")
+    return data
+
+
+@check("sample wizard data")
+def check_sample_wizard_data(ctx):
+    """The add-sample screen's choices come from the lab: an existing sample's
+    discipline, material and parameters are offered for its SRF (read-only)."""
+    features = need(ctx, "features")
+    if not features.get("add_edit_sample"):
+        raise Skipped("add_edit_sample is off")
+    client = ctx["client"]
+    listed = expect_success(client.call("/mobile/records", {
+        "model": SAMPLE_MODEL, "limit": 20, "offset": 0, "search": "", "search_field": "", "group_by": ""}),
+        "records(%s)" % SAMPLE_MODEL)
+    sample = None
+    for rec in listed.get("records") or []:
+        data = expect_success(client.call("/mobile/record_read", {"model": SAMPLE_MODEL, "id": rec["id"]}),
+                              "record_read(sample)")["data"]
+        if data.get("srf_id") and data.get("discipline_id") and data.get("group_id") and data.get("material_id"):
+            sample = data
+            break
+    if not sample:
+        raise Skipped("no sample with SRF, discipline, group and material to compare with")
+    srf_id = _m2o_id(sample["srf_id"])
+    first = _wizard_data(client, {"srf_id": srf_id, "discipline_id": False, "group_id": False, "material_id": False})
+    expect(_m2o_id(sample["discipline_id"]) in _ids(first["disciplines"]),
+           "sample #%s's discipline not offered" % sample["id"])
+    cascade = {"srf_id": srf_id, "discipline_id": _m2o_id(sample["discipline_id"]),
+               "group_id": _m2o_id(sample["group_id"]), "material_id": _m2o_id(sample["material_id"])}
+    full = _wizard_data(client, cascade)
+    expect(cascade["group_id"] in _ids(full["groups"]), "sample #%s's group not offered" % sample["id"])
+    offered = _ids(full["parameters"])
+    expect(offered, "no parameters offered for sample #%s's material" % sample["id"])
+    # Independent source: the material's own parameter table, as the web wizard offers.
+    material = expect_success(client.call("/mobile/record_read", {
+        "model": "product.template", "id": cascade["material_id"]}), "record_read(material)")["data"]
+    if "parameter_table1" in material:
+        table = set(_ids(material["parameter_table1"]))
+        expect(set(offered) == table, "parameters offered (%d) differ from the material's table (%d)"
+               % (len(offered), len(table)))
+    expect(not first["groups"] and not first["materials"] and not first["parameters"],
+           "choices offered before a discipline/material is picked")
+    values = full.get("values") or {}
+    expect(set(values.get("parameter_ids") or []) <= set(offered),
+           "preselected parameters %r not among those offered" % values.get("parameter_ids"))
+    in_material = [p for p in _ids(sample.get("parameters")) if p in offered]
+    ctx["sample_choice"] = dict(cascade, sample_id=sample["id"],
+                                parameter_ids=in_material or offered[:1],
+                                grade_id=(full["grades"][0]["id"] if full["grade_required"] and full["grades"] else False),
+                                lab_location_id=values.get("lab_location_id") or False,
+                                material_listed=cascade["material_id"] in _ids(full["materials"]),
+                                required_fields=full["required_fields"])
+    return ("SRF #%s: %d discipline(s); material #%s%s; %d parameter(s), %d preselected; asks also for: %s"
+            % (srf_id, len(first["disciplines"]), cascade["material_id"],
+               "" if ctx["sample_choice"]["material_listed"] else " (not in this user's list)",
+               len(offered), len(values.get("parameter_ids") or []),
+               ", ".join(f["name"] for f in full["required_fields"]) or "-"))
+
+
+THROWAWAY_MARK = "THROWAWAY mobile contract check - safe to delete"
+
+
+def _delete(client, model, rec_id):
+    try:
+        result = client.call("/mobile/call_button", {"model": model, "id": rec_id, "method": "unlink"})
+        return bool(isinstance(result, dict) and result.get("success"))
+    except CheckFailed:
+        return False
+
+
+@check("add and edit sample", writes=True)
+def check_add_and_edit_sample(ctx):
+    """On a throwaway SRF it creates: the lab refuses a sample without parameters
+    (readable error), adds one through the lab's wizard, edits it, then deletes
+    everything it created."""
+    choice = need(ctx, "sample_choice")
+    client = ctx["client"]
+    template = expect_success(client.call("/mobile/record_read", {"model": SRF_MODEL, "id": choice["srf_id"]}),
+                              "record_read(srf)")["data"]
+    srf_values = {f: _m2o_id(template.get(f)) for f in
+                  ("customer", "billing_customer", "contact_person", "name_work", "contractor")
+                  if template.get(f)}
+    srf_values["client_refrence"] = THROWAWAY_MARK
+    created = expect_success(client.call("/mobile/record_create", {"model": SRF_MODEL, "values": srf_values}),
+                             "record_create(srf)")
+    srf_id, sample_ids, notes, leftovers = created["id"], [], [], []
+    try:
+        extra = {f["name"]: f.get("value") or (time.strftime("%Y-%m-%d") if f["type"] == "date" else False)
+                 for f in choice["required_fields"]}
+        base = {"srf_id": srf_id, "discipline_id": choice["discipline_id"], "group_id": choice["group_id"],
+                "material_id": choice["material_id"], "grade_id": choice["grade_id"], "size_id": False,
+                "brand": "contract-check", "sample_condition": "satisfactory", "scope": "nabl",
+                "casting": False, "days_casting": "3", "date_casting": False,
+                "sample_description": THROWAWAY_MARK, "lab_location_id": choice["lab_location_id"],
+                "extra_values": extra}
+
+        refused = client.call("/mobile/add_sample", dict(base, parameter_ids=[], sample_qty=1))
+        expect(isinstance(refused, dict) and refused.get("success") is False and refused.get("error"),
+               "a sample without parameters was not refused: %r" % refused)
+        notes.append("no parameters -> %r" % refused["error"])
+
+        added = expect_success(client.call("/mobile/add_sample", dict(
+            base, parameter_ids=choice["parameter_ids"], sample_qty=1)), "add_sample")
+        sample_ids = list(added.get("sample_ids") or [])
+        srf = expect_success(client.call("/mobile/record_read", {"model": SRF_MODEL, "id": srf_id}),
+                             "record_read(srf)")["data"]
+        on_srf = _ids(srf.get("samples"))
+        sample_ids = sorted(set(sample_ids) | set(on_srf))
+        expect(len(on_srf) == 1, "SRF has %d samples after adding one" % len(on_srf))
+        sample = expect_success(client.call("/mobile/record_read", {"model": SAMPLE_MODEL, "id": on_srf[0]}),
+                                "record_read(sample)")["data"]
+        expect(_m2o_id(sample.get("material_id")) == choice["material_id"], "added sample has another material")
+        expect(set(_ids(sample.get("parameters"))) == set(choice["parameter_ids"]),
+               "added sample's parameters %r, sent %r" % (_ids(sample.get("parameters")), choice["parameter_ids"]))
+        notes.append("added #%s (%s)" % (sample["id"], added.get("message")))
+
+        edit = dict(base, sample_id=str(sample["id"]), parameter_ids=sample.get("parameters"),
+                    brand="contract-check-edited")
+        edit.pop("srf_id")
+        refused = client.call("/mobile/update_sample", dict(edit, parameter_ids=[]))
+        expect(isinstance(refused, dict) and refused.get("success") is False and refused.get("error"),
+               "an edit removing every parameter was not refused: %r" % refused)
+        expect_success(client.call("/mobile/update_sample", edit), "update_sample")
+        sample = expect_success(client.call("/mobile/record_read", {"model": SAMPLE_MODEL, "id": sample["id"]}),
+                                "record_read(sample)")["data"]
+        expect(sample.get("brand") == "contract-check-edited", "edit not saved: brand %r" % sample.get("brand"))
+        expect(set(_ids(sample.get("parameters"))) == set(choice["parameter_ids"]), "edit changed the parameters")
+        notes.append("edited #%s" % sample["id"])
+    finally:
+        range_ids, register_ids = set(), set()
+        for sid in sample_ids:
+            try:
+                data = client.call("/mobile/record_read", {"model": SAMPLE_MODEL, "id": sid}).get("data") or {}
+                if data.get("sample_range_id"):
+                    range_ids.add(_m2o_id(data["sample_range_id"]))
+                regs = client.call("/mobile/records", {"model": "lerm.sample.register", "limit": 50, "offset": 0,
+                                                       "search": "", "search_field": "", "group_by": "",
+                                                       "action_domain": [["sample", "=", sid]]})
+                register_ids.update(r["id"] for r in (regs or {}).get("records") or [])
+            except CheckFailed:
+                pass
+        for model, ids in (("lerm.sample.register", sorted(register_ids)), (SAMPLE_MODEL, sample_ids),
+                           ("sample.range.line", sorted(range_ids)), (SRF_MODEL, [srf_id])):
+            for rec_id in ids:
+                if not _delete(client, model, rec_id):
+                    leftovers.append("%s #%s" % (model, rec_id))
+        if leftovers:
+            print("      left on the server, delete by hand: %s" % ", ".join(leftovers))
+    expect(not leftovers, "could not delete: %s" % ", ".join(leftovers))
+    return "; ".join(notes) + "; throwaway SRF #%s and its records deleted" % srf_id
 
 
 def run_checks(ctx, allow_writes=False, out=sys.stdout):

@@ -14,11 +14,18 @@ python3 server/contract_check.py --lab Structwel    # a remote lab: only when na
 python3 server/contract_check.py --allow-writes     # also run checks that create or change data (localhost labs only)
 python3 -m unittest server/test_contract_check.py   # offline tests of the check's own safety rules
 python3 -m unittest server/test_features.py         # offline tests of feature detection (fake registry)
+python3 -m unittest server/test_sample_form.py      # offline tests of the add/edit-sample request mapping
 ```
 
 ## Capabilities
 
 `/mobile/capabilities` answers `{success, contract_version, features}`. The feature map is computed per request by `detect_features` in `lerm_mobile/controllers/features.py` (pure Python, no Odoo import): a feature is on only when the server answers the mobile requests it needs, the lab's models and operations it calls exist in the registry, its libraries import, and (for documents / PDF) it is set up. To add a feature, add one entry to `FEATURES` there, to `FEATURE_REQUESTS` in `contract_check.py`, and to `Feature` in the app's `lib/capabilities.ts`. Bump `CONTRACT_VERSION` (both sides) only for a breaking change.
+
+## Add and edit samples
+
+`/mobile/sample_wizard_data`, `/mobile/add_sample`, `/mobile/update_sample` live in `lerm_mobile/controllers/sample_wizard.py` (request mapping in `sample_form.py`, pure Python). They open the lab's own wizard the way the web's buttons do (`lerm.civil.srf.open_new_sample_add_wizard()` / `lerm.srf.sample.edit_sample()`, with the SRF or sample as `active_id`), whether that returns a pre-filled wizard (`res_id`) or defaults in its context. The app's values are set field by field in web order (discipline, group, material, ...), running the lab's own `onchange()` after each, then the lab's button (`add_sample()` / `edit_current_sample()`) is pressed inside a savepoint. Choices offered are the wizard view's own field domains evaluated on the form, so lab filtering (department scope, parameter tables) applies. The wizard data also lists `required_fields`: fields the lab's wizard requires (model `required` or view `required="1"`) that the screen doesn't collect, e.g. a report due date; the app shows them and sends `extra_values`. Lab errors (`UserError`, `ValidationError`, ...) come back as `{success: false, error}`.
+
+The contract check reads wizard data for an existing sample's SRF (read-only). With `--allow-writes` it creates a throwaway SRF (marked `THROWAWAY mobile contract check`), checks a sample without parameters is refused, adds and edits a sample, then deletes the sample, its register and range line, and the SRF through `/mobile/call_button` `unlink`; anything it couldn't delete is printed.
 
 Output is one `PASS` / `FAIL` / `SKIP` line per request, then a summary; the exit code is 1 if anything failed. Checks that change data are skipped unless `--allow-writes` is given, and `--allow-writes` is refused for any lab not on this machine.
 
