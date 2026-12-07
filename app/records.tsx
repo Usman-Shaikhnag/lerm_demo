@@ -43,8 +43,11 @@ export default function Records() {
     const [offset, setOffset] = useState(0);
     const [search, setSearch] = useState('');
     const [searchField, setSearchField] = useState('');
-    const [groupBy, setGroupBy] = useState(['lerm.civil.srf', 'lerm.eln'].includes(model) ? 'state' : '');
+    const [groupBy, setGroupBy] = useState(['lerm.civil.srf', 'lerm.eln', 'lerm.srf.sample'].includes(model) ? 'state' : '');
     const [activeGroupFilter, setActiveGroupFilter] = useState<string | null>(null);
+    const [serverGroups, setServerGroups] = useState<{ title: string; count: number; domain: any[] }[]>([]);
+    // False when the server doesn't return groups: tabs then come from the records already loaded
+    const [groupsFromServer, setGroupsFromServer] = useState(false);
     const [viewMode, setViewMode] = useState<'list' | 'kanban'>('kanban');
     const [error, setError] = useState(false);
 
@@ -85,8 +88,10 @@ export default function Records() {
 
     const LIMIT = 20;
 
-    const fetchRecords = useCallback(async (opts: { reset?: boolean; searchQuery?: string } = {}) => {
-        const { reset = false, searchQuery } = opts;
+    const fetchRecords = useCallback(async (opts: { reset?: boolean; searchQuery?: string; groupTitle?: string | null } = {}) => {
+        const { reset = false, searchQuery, groupTitle } = opts;
+        const activeTitle = groupTitle !== undefined ? groupTitle : activeGroupFilter;
+        const activeDomain = activeTitle ? serverGroups.find(g => g.title === activeTitle)?.domain : undefined;
         try {
             if (reset) {
                 setLoading(true);
@@ -120,6 +125,7 @@ export default function Records() {
                         search: searchQuery !== undefined ? searchQuery : search,
                         search_field: searchField,
                         group_by: groupBy,
+                        ...(activeDomain ? { group_domain: activeDomain } : {}),
                         ...(action_domain ? { action_domain: JSON.parse(action_domain) } : {}),
                         ...(action_id ? { action_id: parseInt(action_id as string) } : {}),
                     },
@@ -141,6 +147,8 @@ export default function Records() {
                 }
                 setFields(data.result.fields || {});
                 setSearchFields(data.result.search_fields || data.result.fields || {});
+                setGroupsFromServer(Array.isArray(data.result.groups));
+                setServerGroups(data.result.groups || []);
                 setTotalCount(data.result.total_count || 0);
                 setOffset(currentOffset + newRecords.length);
             } else {
@@ -154,7 +162,7 @@ export default function Records() {
             setLoadingMore(false);
             setRefreshing(false);
         }
-    }, [model, offset, search, searchField, groupBy, router]);
+    }, [model, offset, search, searchField, groupBy, router, activeGroupFilter, serverGroups]);
 
     useEffect(() => {
         fetchRecords({ reset: true });
@@ -177,10 +185,25 @@ export default function Records() {
         return groups.sort((a, b) => a.title.localeCompare(b.title));
     }, [records, groupBy]);
 
+    // Server groups: records are already filtered server-side when a tab is active.
+    // No server groups: filter the loaded records locally.
     const displayedGroupedRecords = useMemo(() => {
-        if (!activeGroupFilter) return groupedRecords;
+        if (groupsFromServer || !activeGroupFilter) return groupedRecords;
         return groupedRecords.filter(g => g.title === activeGroupFilter);
-    }, [groupedRecords, activeGroupFilter]);
+    }, [groupedRecords, groupsFromServer, activeGroupFilter]);
+
+    const groupTabs = useMemo(() => (
+        groupsFromServer
+            ? serverGroups.map(g => ({ title: g.title, count: g.count }))
+            : groupedRecords.map(g => ({ title: g.title, count: g.data.length }))
+    ), [groupsFromServer, serverGroups, groupedRecords]);
+
+    const selectGroup = useCallback((title: string | null) => {
+        setActiveGroupFilter(title);
+        if (!groupsFromServer) return;
+        setRecords([]);
+        fetchRecords({ reset: true, groupTitle: title });
+    }, [fetchRecords, groupsFromServer]);
 
     const onRefresh = useCallback(() => {
         setRefreshing(true);
@@ -466,7 +489,8 @@ export default function Records() {
                                                 }
                                             } else {
                                                 setGroupBy(item.key);
-                                                setTimeout(() => fetchRecords({ reset: true }), 0);
+                                                setActiveGroupFilter(null);
+                                                setTimeout(() => fetchRecords({ reset: true, groupTitle: null }), 0);
                                             }
                                             setModalVisible(false);
                                         }}
@@ -610,24 +634,24 @@ export default function Records() {
             )}
 
             {/* Floating Bottom Tab Bar */}
-            {groupBy && groupedRecords.length > 0 && (
+            {groupBy && groupTabs.length > 0 && (
                 <Animated.View style={[styles.groupTabsContainer, { transform: [{ translateY: tabBarTranslateY }] }]}>
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.groupTabsScroll}>
                         <TouchableOpacity 
                             style={[styles.groupTab, !activeGroupFilter && styles.groupTabActive]}
-                            onPress={() => setActiveGroupFilter(null)}
+                            onPress={() => selectGroup(null)}
                         >
                             <Text style={[styles.groupTabText, !activeGroupFilter && styles.groupTabTextActive]}>All</Text>
                         </TouchableOpacity>
-                        {groupedRecords.map(g => (
+                        {groupTabs.map(g => (
                             <TouchableOpacity 
-                                key={g.key}
+                                key={g.title}
                                 style={[styles.groupTab, activeGroupFilter === g.title && styles.groupTabActive]}
-                                onPress={() => setActiveGroupFilter(g.title)}
+                                onPress={() => selectGroup(g.title)}
                             >
                                 <Text style={[styles.groupTabText, activeGroupFilter === g.title && styles.groupTabTextActive]}>{g.title}</Text>
                                 <View style={[styles.groupTabBadge, activeGroupFilter === g.title && styles.groupTabBadgeActive]}>
-                                    <Text style={[styles.groupTabBadgeText, activeGroupFilter === g.title && styles.groupTabBadgeTextActive]}>{g.data.length}</Text>
+                                    <Text style={[styles.groupTabBadgeText, activeGroupFilter === g.title && styles.groupTabBadgeTextActive]}>{g.count}</Text>
                                 </View>
                             </TouchableOpacity>
                         ))}
