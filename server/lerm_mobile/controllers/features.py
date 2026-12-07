@@ -50,7 +50,10 @@ FEATURES = {
         'operations': [('ir.actions.report', '_render_qweb_pdf')],
         'ready': _pdf_engine_ready,
     },
-    # Per-group titles/counts and the group filter are part of the records request.
+    # Per-group titles/counts and the group filter are part of the records request,
+    # which this module itself provides (no lab operation needed), so on every
+    # server running this module it is on. Kept as a feature so the app can tell
+    # these servers from older ones that answer /mobile/records without groups.
     'group_tabs': {
         'requests': ['/mobile/records'],
     },
@@ -61,9 +64,7 @@ def _importable(name):
     return importlib.util.find_spec(name) is not None
 
 
-def _supported(env, served_routes, has_library, needs):
-    if not all(route in served_routes for route in needs.get('requests', ())):
-        return False
+def _lab_code_provides(env, has_library, needs):
     for model, operation in needs.get('operations', ()):
         if model not in env:
             return False
@@ -73,6 +74,25 @@ def _supported(env, served_routes, has_library, needs):
         return False
     ready = needs.get('ready')
     return bool(ready(env)) if ready else True
+
+
+def lab_provides(env, feature, has_library=_importable):
+    """Does this lab's code provide what `feature` calls, right now?
+
+    The feature map's check without the "request is served" part, for the
+    request handlers themselves: one source of truth for both. A probe that
+    fails counts as not provided.
+    """
+    try:
+        return _lab_code_provides(env, has_library, FEATURES[feature])
+    except Exception:
+        return False
+
+
+def _feature_on(env, served_routes, has_library, needs):
+    if not all(route in served_routes for route in needs.get('requests', ())):
+        return False
+    return _lab_code_provides(env, has_library, needs)
 
 
 def detect_features(env, served_routes, has_library=_importable):
@@ -85,7 +105,7 @@ def detect_features(env, served_routes, has_library=_importable):
     result = {}
     for name, needs in FEATURES.items():
         try:
-            result[name] = _supported(env, served_routes, has_library, needs)
+            result[name] = _feature_on(env, served_routes, has_library, needs)
         except Exception:
             result[name] = False
     return result

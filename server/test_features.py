@@ -133,5 +133,33 @@ class FeatureMap(unittest.TestCase):
         self.assertFalse(detect(full_lab(), ALL_ROUTES - {"/mobile/records"})["group_tabs"])
 
 
+class LabProvides(unittest.TestCase):
+    """What a request handler asks before calling the lab: the same check as the
+    feature map, minus "is the request served" (the handler is the request)."""
+
+    def provides(self, env, feature):
+        return features.lab_provides(env, feature, has_library=lambda name: name == "paramiko")
+
+    def test_add_edit_sample_needs_all_four_lab_operations(self):
+        self.assertTrue(self.provides(full_lab(), "add_edit_sample"))
+        env = full_lab()
+        env["create.srf.sample.wizard"] = FakeModel(["add_sample"])
+        self.assertFalse(self.provides(env, "add_edit_sample"))
+
+    def test_agrees_with_the_feature_map(self):
+        env = full_lab()
+        del env["sample.reallocation.wizard"]
+        for name in features.FEATURES:
+            self.assertEqual(self.provides(env, name), detect(env)[name], name)
+
+    def test_a_failing_probe_means_not_provided(self):
+        class Denied(FakeModel):
+            def search_count(self, domain):
+                raise PermissionError("no access")
+        env = full_lab()
+        env["ftp.storage"] = Denied()
+        self.assertFalse(self.provides(env, "documents"))
+
+
 if __name__ == "__main__":
     unittest.main()

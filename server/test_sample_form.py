@@ -165,5 +165,42 @@ class ExtraFields(unittest.TestCase):
         self.assertNotIn("lab_id", sf.extra_required_fields(self.MODEL, view))
 
 
+SAMPLE_FIELDS = {  # lerm.srf.sample field -> (type, comodel)
+    "srf_id": ("many2one", "lerm.civil.srf"),
+    "sample_range_id": ("many2one", "sample.range.line"),
+    "create_uid": ("many2one", "res.users"),
+    "name": ("char", None),
+}
+
+
+class AddedSamples(unittest.TestCase):
+    """Which samples an add request reports: only the ones this request made."""
+
+    def domain(self, fields=SAMPLE_FIELDS):
+        return sf.added_samples_domain(fields, "lerm.civil.srf", srf_id=7, uid=2,
+                                       created_at="2026-12-07 10:00:00.123456", after_id=40)
+
+    def test_only_this_srf_this_user_this_transaction_after_the_last_id(self):
+        self.assertEqual(sorted(self.domain()), sorted([
+            ("id", ">", 40),
+            ("srf_id", "=", 7),
+            ("create_uid", "=", 2),
+            ("create_date", "=", "2026-12-07 10:00:00.123456"),
+        ]))
+
+    def test_another_users_sample_on_the_same_srf_does_not_match(self):
+        theirs = {"id": 41, "srf_id": 7, "create_uid": 3, "create_date": "2026-12-07 10:00:00.123456"}
+        mine = dict(theirs, id=42, create_uid=2)
+        def matches(rec):
+            return all(rec[f] > v if op == ">" else rec[f] == v for f, op, v in self.domain())
+        self.assertFalse(matches(theirs))
+        self.assertTrue(matches(mine))
+
+    def test_without_a_link_to_the_srf_still_narrowed_by_user_and_transaction(self):
+        fields = {k: v for k, v in SAMPLE_FIELDS.items() if k != "srf_id"}
+        names = {f for f, _, _ in self.domain(fields)}
+        self.assertEqual(names, {"id", "create_uid", "create_date"})
+
+
 if __name__ == "__main__":
     unittest.main()

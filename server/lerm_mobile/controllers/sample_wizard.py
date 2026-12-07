@@ -26,7 +26,8 @@ from odoo.exceptions import AccessError, MissingError, UserError, ValidationErro
 from odoo.http import request
 from odoo.tools.safe_eval import datetime as safe_datetime, safe_eval, time as safe_time
 
-from .sample_form import (extra_required_fields, is_static_true,
+from .features import lab_provides
+from .sample_form import (added_samples_domain, extra_required_fields,
                           merge_values, view_fields, wizard_entries)
 
 _logger = logging.getLogger(__name__)
@@ -227,12 +228,6 @@ class LabWizard:
         return getattr(wizard.with_context(self.ctx), button)()
 
 
-def _supported(env):
-    return (SRF_MODEL in env and SAMPLE_MODEL in env
-            and callable(getattr(env[SRF_MODEL], OPEN_ADD, None))
-            and callable(getattr(env[SAMPLE_MODEL], OPEN_EDIT, None)))
-
-
 def _record(env, model, raw_id, label):
     try:
         rec_id = int(raw_id or 0)
@@ -255,7 +250,7 @@ def _error_text(e):
 def _answer(work):
     """Run `work` in a savepoint; lab errors roll back and come back readable."""
     env = request.env
-    if not _supported(env):
+    if not lab_provides(env, 'add_edit_sample'):
         return {'success': False, 'error': 'Adding and editing samples is not supported by this server.'}
     try:
         with env.cr.savepoint():
@@ -297,7 +292,9 @@ class MobileSampleWizardController(http.Controller):
             Sample = env[SAMPLE_MODEL]
             last = Sample.search([], order='id desc', limit=1).id or 0
             form.press(PRESS_ADD)
-            added = Sample.search([('id', '>', last)], order='id')
+            sample_fields = {n: (f.type, f.comodel_name) for n, f in Sample._fields.items()}
+            added = Sample.search(added_samples_domain(
+                sample_fields, SRF_MODEL, srf.id, env.uid, env.cr.now(), last), order='id')
             return {'success': True, 'message': '%d sample(s) added.' % len(added),
                     'sample_ids': added.ids}
         return _answer(work)

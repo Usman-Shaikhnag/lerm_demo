@@ -151,3 +151,23 @@ def extra_required_fields(model_fields, view):
         if info.get('required') or is_static_true(attrs.get('required')):
             names.append(name)
     return names
+
+
+def added_samples_domain(sample_fields, srf_model, srf_id, uid, created_at, after_id):
+    """Domain for the samples one add request created.
+
+    The lab's "add" button returns nothing that identifies them, so they are
+    found by what only this request's samples share: newer than the last sample
+    seen before pressing, created by this user, in this transaction (Odoo stamps
+    `create_date` with the transaction's start time), and on this SRF (via the
+    sample's link to the SRF model, when it has exactly one). Another user's
+    samples, or the same user's from another request, never match all of them.
+
+    `sample_fields` maps field name -> (type, comodel name).
+    """
+    domain = [('id', '>', after_id), ('create_uid', '=', uid), ('create_date', '=', created_at)]
+    links = [name for name, (ftype, comodel) in sample_fields.items()
+             if ftype == 'many2one' and comodel == srf_model]
+    if len(links) == 1:
+        domain.append((links[0], '=', srf_id))
+    return domain
