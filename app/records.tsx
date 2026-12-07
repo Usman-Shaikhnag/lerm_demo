@@ -2,6 +2,7 @@ import { COLORS } from '@/constants/colors';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
+import { useFeatures } from '@/lib/capabilities';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
@@ -48,6 +49,7 @@ export default function Records() {
     const [serverGroups, setServerGroups] = useState<{ title: string; count: number; domain: any[] }[]>([]);
     // False when the server doesn't return groups: tabs then come from the records already loaded
     const [groupsFromServer, setGroupsFromServer] = useState(false);
+    const features = useFeatures();
     const [viewMode, setViewMode] = useState<'list' | 'kanban'>('kanban');
     const [error, setError] = useState(false);
 
@@ -147,8 +149,10 @@ export default function Records() {
                 }
                 setFields(data.result.fields || {});
                 setSearchFields(data.result.search_fields || data.result.fields || {});
-                setGroupsFromServer(Array.isArray(data.result.groups));
-                setServerGroups(data.result.groups || []);
+                // Server-side tabs only where the server reports the group_tabs feature
+                const useServerGroups = features.group_tabs && Array.isArray(data.result.groups);
+                setGroupsFromServer(useServerGroups);
+                setServerGroups(useServerGroups ? data.result.groups : []);
                 setTotalCount(data.result.total_count || 0);
                 setOffset(currentOffset + newRecords.length);
             } else {
@@ -162,7 +166,7 @@ export default function Records() {
             setLoadingMore(false);
             setRefreshing(false);
         }
-    }, [model, offset, search, searchField, groupBy, router, activeGroupFilter, serverGroups]);
+    }, [model, offset, search, searchField, groupBy, router, activeGroupFilter, serverGroups, features.group_tabs]);
 
     useEffect(() => {
         fetchRecords({ reset: true });
