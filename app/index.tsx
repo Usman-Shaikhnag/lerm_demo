@@ -14,6 +14,7 @@ import {
   View,
 } from 'react-native';
 import { styles } from '../assets/styles/home.styles';
+import { clearCapabilities, ensureCapabilities, MISMATCH_MESSAGES, Mismatch } from '@/lib/capabilities';
 
 interface OdooApp {
   name: string;
@@ -74,6 +75,7 @@ export default function Index() {
   const [apps, setApps] = useState<OdooApp[]>([]);
   const [userName, setUserName] = useState('');
   const [networkError, setNetworkError] = useState(false);
+  const [mismatch, setMismatch] = useState<Mismatch>(null);
 
   const fetchApps = useCallback(async (isRefresh = false) => {
     try {
@@ -87,6 +89,10 @@ export default function Index() {
         router.replace('/sign-in');
         return;
       }
+
+      // Once per session: after sign-in it is already known; after a restart with a
+      // stored session this is where it is asked for.
+      ensureCapabilities().then((caps) => setMismatch(caps.mismatch));
 
       const response = await fetch(`${serverUrl}/mobile/installed_apps`, {
         method: 'POST',
@@ -145,6 +151,7 @@ export default function Index() {
       await SecureStore.deleteItemAsync('uid');
       await SecureStore.deleteItemAsync('session_id');
       await SecureStore.deleteItemAsync('database');
+      await clearCapabilities();
       router.replace('/sign-in');
     } catch (error) {
       console.error('Sign-out error:', error);
@@ -253,6 +260,13 @@ export default function Index() {
           <Ionicons name="log-out-outline" size={22} color={COLORS.primary} />
         </TouchableOpacity>
       </View>
+
+      {mismatch && (
+        <View style={{ backgroundColor: '#FFF3E0', borderColor: '#EF6C00', borderWidth: 1, borderRadius: 10, padding: 12, marginHorizontal: 16, marginBottom: 8, flexDirection: 'row', alignItems: 'center' }}>
+          <Ionicons name="warning-outline" size={20} color="#EF6C00" style={{ marginRight: 8 }} />
+          <Text style={{ flex: 1, color: '#5D4037' }}>{MISMATCH_MESSAGES[mismatch]}</Text>
+        </View>
+      )}
 
       {/* Section title */}
       <View style={styles.sectionHeader}>

@@ -1,4 +1,5 @@
 import DocumentCaptureField from '@/components/DocumentCaptureField';
+import { useFeatures } from '@/lib/capabilities';
 import DocumentPickerField from '@/components/DocumentPickerField';
 import Many2oneSelect from '@/components/Many2oneSelect';
 import { COLORS } from '@/constants/colors';
@@ -53,6 +54,7 @@ export default function ELNForm() {
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [actionLoading, setActionLoading] = useState(false);
+    const features = useFeatures();
 
     // UI state
     const [showStartDatePicker, setShowStartDatePicker] = useState(false);
@@ -454,7 +456,7 @@ export default function ELNForm() {
                     </View>
                 </View>
 
-                {recordId !== 0 && (
+                {recordId !== 0 && features.documents && (
                     <>
                         <Text style={styles.sectionHeader}>FTP Documents</Text>
                         <View style={styles.group}>

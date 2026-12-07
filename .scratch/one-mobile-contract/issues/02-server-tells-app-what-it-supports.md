@@ -8,10 +8,14 @@ Spec: `../spec.md`. Glossary: Contract version, Feature.
 
 **Status:** ready-for-agent
 
-- [ ] Capabilities returns contract version 1 and the feature map on knack17 localhost
-- [ ] A feature whose underlying lab operation is missing is reported off (verified by the contract check or a demonstrated case)
+- [x] Capabilities returns contract version 1 and the feature map on knack17 localhost
+- [x] A feature whose underlying lab operation is missing is reported off (verified by the contract check or a demonstrated case)
 - [ ] The app hides every screen, menu entry and button tied to a feature that is off
 - [ ] The app shows the "please update the app" / "server needs updating" messages on a version mismatch instead of failing
 - [ ] Against a server without capabilities, the app shows only the basic features and does not error
-- [ ] The app never branches on which lab it is connected to
-- [ ] The contract check covers the capabilities request
+- [x] The app never branches on which lab it is connected to
+- [x] The contract check covers the capabilities request
+
+Notes (ticket 02 work):
+- Server: `/mobile/capabilities` (`server/lerm_mobile/controllers/capabilities.py`), detection in `controllers/features.py` (`detect_features`). On knack17 today: documents, group_tabs, pdf_report, sample_allotment on; add_edit_sample off, because the three sample requests don't exist yet (ticket 04 turns it on by adding them). The "lab operation missing" case is shown offline in `server/test_features.py`.
+- App: `lib/capabilities.ts` (fetched after sign-in and on start-up with a stored session; mismatch banner on the home screen). The unticked app boxes are implemented and type-check but have not been hand-tested on a phone. Record-list group tabs are still client-side in the committed `records.tsx`; ticket 03 should gate the server-side tabs on `group_tabs` (fall back to client-side when off).

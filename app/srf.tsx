@@ -5,6 +5,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import AddEditSampleWizard from '@/components/AddEditSampleWizard';
+import { useFeatures } from '@/lib/capabilities';
 import DocumentPickerField from '@/components/DocumentPickerField';
 import DocumentCaptureField from '@/components/DocumentCaptureField';
 import React, { useCallback, useEffect, useState } from 'react';
@@ -61,6 +62,9 @@ export default function SRFForm() {
     const [isEditMode, setIsEditMode] = useState(false);
 
     const isConfirmed = record.state === '2-confirm' && !isEditMode;
+    const features = useFeatures();
+    // Samples are added/edited natively only where the lab's server supports it.
+    const canEditSamples = features.add_edit_sample && !isConfirmed;
 
     const fetchRecord = useCallback(async () => {
         if (!recordId) return;
@@ -515,8 +519,8 @@ export default function SRFForm() {
                     <View style={styles.samplesContainer}>
                         <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
                             <Text style={[styles.sectionHeader, { marginBottom: 0 }]}>Samples</Text>
-                            {!isConfirmed && (
-                                <TouchableOpacity 
+                            {canEditSamples && (
+                                <TouchableOpacity
                                     style={styles.addSampleButton}
                                     onPress={() => {
                                         setWizardEditMode(false);
@@ -539,7 +543,7 @@ export default function SRFForm() {
                                         style={styles.sampleRow}
                                         activeOpacity={0.6}
                                         onPress={() => {
-                                            if (isConfirmed) {
+                                            if (!canEditSamples) {
                                                 // Read-only navigate to default
                                                 router.push({
                                                     pathname: '/record-form',
@@ -560,7 +564,7 @@ export default function SRFForm() {
                                         <View style={{ flex: 1 }}>
                                             <Text style={styles.sampleName}>{sampleName}</Text>
                                         </View>
-                                        {isConfirmed ? (
+                                        {!canEditSamples ? (
                                             <Ionicons name="chevron-forward" size={18} color={COLORS.textLight} />
                                         ) : (
                                             <Ionicons name="pencil" size={18} color={COLORS.primary} />
@@ -574,7 +578,7 @@ export default function SRFForm() {
                     </View>
                 )}
 
-                {recordId !== 0 && (
+                {recordId !== 0 && features.documents && (
                     <>
                         <Text style={styles.sectionHeader}>FTP Documents</Text>
                         <View style={styles.group}>
@@ -595,7 +599,8 @@ export default function SRFForm() {
                 <View style={{ height: 40 }} />
             </ScrollView>
 
-            <AddEditSampleWizard 
+            {features.add_edit_sample && (
+            <AddEditSampleWizard
                 visible={showSampleWizard}
                 onClose={() => setShowSampleWizard(false)}
                 srfId={recordId}
@@ -604,6 +609,7 @@ export default function SRFForm() {
                 onSampleSaved={fetchRecord}
                 isConfirmed={isConfirmed}
             />
+            )}
         </View>
     );
 }

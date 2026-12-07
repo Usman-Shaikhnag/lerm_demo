@@ -26,6 +26,7 @@ if (Constants.appOwnership !== 'expo') {
 }
 
 import DocumentCaptureField from '@/components/DocumentCaptureField';
+import { useFeatures } from '@/lib/capabilities';
 import DocumentPickerField from '@/components/DocumentPickerField';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
@@ -128,6 +129,7 @@ export default function SampleForm() {
     const [loading, setLoading] = useState(false);
     const [saving, setSaving] = useState(false);
     const [actionLoading, setActionLoading] = useState(false);
+    const features = useFeatures();
 
     // Allotment Modal State
     const [allotmentModalVisible, setAllotmentModalVisible] = useState(false);
@@ -623,19 +625,20 @@ export default function SampleForm() {
                 {recordId !== 0 && (() => {
                     const actions: { label: string; icon: string; color: string; onPress: () => void }[] = [];
 
-                    if (['1-allotment_pending', '7-partially-alloted'].includes(record.state)) {
+                    if (features.sample_allotment && ['1-allotment_pending', '7-partially-alloted'].includes(record.state)) {
                         actions.push({ label: 'Allot Sample', icon: 'person-add-outline', color: COLORS.primary, onPress: () => openAllotmentModal(false) });
                     }
-                    if (record.state !== '1-allotment_pending') {
+                    if (features.sample_allotment && record.state !== '1-allotment_pending') {
                         actions.push({ label: 'Re-Allot', icon: 'swap-horizontal-outline', color: '#F57C00', onPress: () => openAllotmentModal(true) });
                     }
                     // Print buttons corresponding to Odoo XML
-                    actions.push({ label: 'Print Datasheet', icon: 'document-text-outline', color: '#1976D2', onPress: () => handleDownloadReport('print_datasheet') });
-
-                    if (record.print_button_visible) {
+                    if (features.pdf_report) {
+                        actions.push({ label: 'Print Datasheet', icon: 'document-text-outline', color: '#1976D2', onPress: () => handleDownloadReport('print_datasheet') });
+                    }
+                    if (features.pdf_report && record.print_button_visible) {
                         actions.push({ label: 'Print NABL Report', icon: 'download-outline', color: '#1976D2', onPress: () => handleDownloadReport('print_nabl_report') });
                     }
-                    if (record.state === '4-in_report') {
+                    if (features.pdf_report && record.state === '4-in_report') {
                         actions.push({ label: 'Print Non-NABL Report', icon: 'download-outline', color: '#1976D2', onPress: () => handleDownloadReport('print_non_nabl_report') });
                     }
                     if (record.state === '3-pending_verification' || record.state === '5-pending_approval') {
@@ -832,7 +835,7 @@ export default function SampleForm() {
                     </>
                 )}
 
-                {recordId !== 0 && (
+                {recordId !== 0 && features.documents && (
                     <>
                         <Text style={styles.sectionHeader}>FTP Documents</Text>
                         <View style={styles.group}>
@@ -864,7 +867,7 @@ export default function SampleForm() {
             </ScrollView>
 
             {/* Allotment Modal */}
-            <Modal visible={allotmentModalVisible} transparent={true} animationType="fade">
+            <Modal visible={features.sample_allotment && allotmentModalVisible} transparent={true} animationType="fade">
                 <View style={styles.modalOverlay}>
                     <View style={styles.modalContent}>
                         <View style={styles.modalHeader}>

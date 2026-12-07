@@ -279,6 +279,68 @@ def check_record_read(ctx):
     return "%s #%s, %d fields" % (ctx["model"], rec_id, len(data))
 
 
+# The contract version this check (and the app) speaks, and the requests the app
+# sends for each feature. A feature the server reports on must answer all of them.
+CONTRACT_VERSION = 1
+FEATURE_REQUESTS = {
+    "add_edit_sample": ["/mobile/sample_wizard_data", "/mobile/add_sample", "/mobile/update_sample"],
+    "sample_allotment": ["/mobile/allot_sample"],
+    "documents": ["/mobile/ftp_upload", "/mobile/ftp_download"],
+    "pdf_report": ["/mobile/render_pdf", "/mobile/download_report"],
+    "group_tabs": ["/mobile/records"],
+}
+
+
+@check("capabilities")
+def check_capabilities(ctx):
+    need(ctx, "uid")
+    result = expect_success(ctx["client"].call("/mobile/capabilities"), "capabilities")
+    version = result.get("contract_version")
+    expect(version == CONTRACT_VERSION, "contract_version %r, expected %d" % (version, CONTRACT_VERSION))
+    features = result.get("features")
+    expect(isinstance(features, dict), "features is not an object")
+    missing = sorted(set(FEATURE_REQUESTS) - set(features))
+    expect(not missing, "features missing from the map: %s" % missing)
+    not_bool = sorted(k for k, v in features.items() if not isinstance(v, bool))
+    expect(not not_bool, "features not on/off: %s" % not_bool)
+    ctx["features"] = features
+    on = sorted(k for k, v in features.items() if v)
+    off = sorted(k for k, v in features.items() if not v)
+    return "v%d; on: %s; off: %s" % (version, ", ".join(on) or "-", ", ".join(off) or "-")
+
+
+@check("features consistent")
+def check_features_consistent(ctx):
+    """Every request of a feature that is on is answered. Empty params only, so
+    each handler rejects the call before touching data; a few read-only requests
+    are also checked for their real answer."""
+    features = need(ctx, "features")
+    client, notes = ctx["client"], []
+    for feature, routes in FEATURE_REQUESTS.items():
+        if not features.get(feature):
+            continue
+        for route in routes:
+            try:
+                result = client.call(route, {})
+            except CheckFailed as e:
+                raise CheckFailed("%s is on but %s is not answered (%s)" % (feature, route, e))
+            expect(isinstance(result, dict), "%s: %s gave no result object" % (feature, route))
+    if features.get("group_tabs") and ctx.get("model"):
+        result = expect_success(client.call("/mobile/records", {
+            "model": ctx["model"], "limit": 1, "offset": 0, "search": "", "search_field": "",
+            "group_by": "state"}), "records(group_by)")
+        groups = result.get("groups")
+        expect(isinstance(groups, list), "group_tabs is on but records has no groups list")
+        expect(all({"title", "count", "domain"} <= set(g) for g in groups), "a group lacks title/count/domain")
+        notes.append("%d group(s)" % len(groups))
+    if features.get("add_edit_sample") and ctx.get("model") == "lerm.civil.srf" and ctx.get("records"):
+        expect_success(client.call("/mobile/sample_wizard_data", {"srf_id": ctx["records"][0]["id"]}),
+                       "sample_wizard_data")
+        notes.append("wizard data ok")
+    on = [f for f in FEATURE_REQUESTS if features.get(f)]
+    return "%d feature(s) on, all requests answered%s" % (len(on), "; " + ", ".join(notes) if notes else "")
+
+
 def run_checks(ctx, allow_writes=False, out=sys.stdout):
     """Run every registered check; print one line per check. Returns the failure count."""
     failures = 0

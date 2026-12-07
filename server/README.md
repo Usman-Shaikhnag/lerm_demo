@@ -12,7 +12,12 @@ python3 server/contract_check.py                    # knack17 on this machine (t
 python3 server/contract_check.py --lab Structwel    # a remote lab: only when named explicitly
 python3 server/contract_check.py --allow-writes     # also run checks that create or change data (localhost labs only)
 python3 -m unittest server/test_contract_check.py   # offline tests of the check's own safety rules
+python3 -m unittest server/test_features.py         # offline tests of feature detection (fake registry)
 ```
+
+## Capabilities
+
+`/mobile/capabilities` answers `{success, contract_version, features}`. The feature map is computed per request by `detect_features` in `lerm_mobile/controllers/features.py` (pure Python, no Odoo import): a feature is on only when the server answers the mobile requests it needs, the lab's models and operations it calls exist in the registry, its libraries import, and (for documents / PDF) it is set up. To add a feature, add one entry to `FEATURES` there, to `FEATURE_REQUESTS` in `contract_check.py`, and to `Feature` in the app's `lib/capabilities.ts`. Bump `CONTRACT_VERSION` (both sides) only for a breaking change.
 
 Output is one `PASS` / `FAIL` / `SKIP` line per request, then a summary; the exit code is 1 if anything failed. Checks that change data are skipped unless `--allow-writes` is given, and `--allow-writes` is refused for any lab not on this machine.
 

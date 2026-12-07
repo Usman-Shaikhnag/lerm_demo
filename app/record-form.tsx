@@ -19,6 +19,7 @@ import { WebView } from 'react-native-webview';
 import SRFForm from './srf';
 import SampleForm from './sample';
 import ELNForm from './eln';
+import { useFeatures } from '@/lib/capabilities';
 
 export default function RecordForm() {
     const router = useRouter();
@@ -31,6 +32,7 @@ export default function RecordForm() {
     const [error, setError] = useState(false);
     const [webviewLoading, setWebviewLoading] = useState(true);
     const webviewRef = useRef<WebView>(null);
+    const features = useFeatures();
 
     if (model === 'lerm.civil.srf') {
         return <SRFForm />;
@@ -281,6 +283,10 @@ export default function RecordForm() {
             // Add custom CSS for better mobile rendering
             var style = document.createElement('style');
             style.textContent = \`
+                ${features.pdf_report ? '' : `/* PDF reports are off on this server: hide the print buttons the app would handle */
+                button[name="print_nabl_report"], button[name="print_non_nabl_report"], button[name="print_datasheet"] {
+                    display: none !important;
+                }`}
                 /* Hide Odoo's own navbar/menu since we have our own */
                 .o_main_navbar, .o_navbar {
                     display: none !important;
