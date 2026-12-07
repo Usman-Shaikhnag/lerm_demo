@@ -6,7 +6,7 @@ Spec: `../spec.md`.
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Before deleting, confirmed that every request handled by the duplicate copy is handled by the shared module
 - [x] The duplicate handler file and its registration are removed on the three branches, and nothing else in the core module changes

@@ -6,7 +6,7 @@ Spec: `../spec.md`. ADR: `docs/adr/0001-one-mobile-contract-for-all-labs.md`. Gl
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] Running the script leaves each live lab branch with an identical copy of the shared module, as one local commit per branch
 - [x] Nothing is pushed

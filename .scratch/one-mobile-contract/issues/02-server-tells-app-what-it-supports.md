@@ -6,7 +6,7 @@ Spec: `../spec.md`. Glossary: Contract version, Feature.
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] Capabilities returns contract version 1 and the feature map on knack17 localhost
 - [x] A feature whose underlying lab operation is missing is reported off (verified by the contract check or a demonstrated case)
@@ -19,3 +19,5 @@ Spec: `../spec.md`. Glossary: Contract version, Feature.
 Notes (ticket 02 work):
 - Server: `/mobile/capabilities` (`server/lerm_mobile/controllers/capabilities.py`), detection in `controllers/features.py` (`detect_features`). On knack17 today: documents, group_tabs, pdf_report, sample_allotment on; add_edit_sample off, because the three sample requests don't exist yet (ticket 04 turns it on by adding them). The "lab operation missing" case is shown offline in `server/test_features.py`.
 - App: `lib/server-contract.ts` (renamed from `lib/capabilities.ts`; fetched after sign-in and on start-up with a stored session; mismatch banner on the home screen). The unticked app boxes are implemented and type-check but have not been hand-tested on a phone. Record-list server-side status tabs (ticket 03) are used only when `group_tabs` is on; otherwise the tabs come from the loaded records.
+
+Agent work merged on branch `one-mobile-contract`; the remaining unticked boxes are phone hand tests for the developer.

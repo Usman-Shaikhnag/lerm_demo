@@ -6,7 +6,7 @@ Spec: `../spec.md`.
 
 **Blocked by:** 01
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The records request returns groups (title, count, filter) when a group field is given
 - [x] Sending a group filter narrows the records and the total count to that group

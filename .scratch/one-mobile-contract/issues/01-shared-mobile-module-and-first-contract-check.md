@@ -8,7 +8,7 @@ Spec: `../spec.md`. ADR: `docs/adr/0001-one-mobile-contract-for-all-labs.md`.
 
 **Environment:** knack17 runs on the developer's machine at `http://localhost:8080`. It is not listed in the local logins file; find its database via the database list request and ask the developer for the login if needed.
 
-**Status:** ready-for-agent
+**Status:** resolved
 
 - [x] The shared module in this repo matches the knack17 edition of `lerm_mobile` (no behaviour changes in this ticket)
 - [x] knack17 on the developer's machine runs with the shared module in place of its branch copy

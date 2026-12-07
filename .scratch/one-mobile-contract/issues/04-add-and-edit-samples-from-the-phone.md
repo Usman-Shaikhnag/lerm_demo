@@ -6,7 +6,7 @@ Spec: `../spec.md`.
 
 **Blocked by:** 02
 
-**Status:** ready-for-agent
+**Status:** ready-for-human
 
 - [x] Wizard data returns the products, parameters and choices the screen needs, from the lab's own models
 - [x] Adding a sample from the phone on knack17 localhost creates it through the lab's own add-sample operation, as the web does
@@ -15,3 +15,5 @@ Spec: `../spec.md`.
 - [x] The add/edit-sample feature is reported off, and the screen hidden, where the lab's operation is missing
 - [x] The contract check reads wizard data; add and update run only when write requests are explicitly enabled
 - [ ] Hand test done by the developer on a throwaway SRF on knack17 localhost, then deleted
+
+Agent work merged on branch `one-mobile-contract`; the remaining unticked boxes are phone hand tests for the developer.
