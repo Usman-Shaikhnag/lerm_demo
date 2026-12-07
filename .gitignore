@@ -40,3 +40,7 @@ app-example
 
 # local test-database logins (never commit)
 database_copy_info
+
+# Python bytecode (server/)
+__pycache__/
+*.pyc

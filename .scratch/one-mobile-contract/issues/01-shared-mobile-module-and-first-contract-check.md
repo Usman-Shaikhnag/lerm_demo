@@ -10,10 +10,10 @@ Spec: `../spec.md`. ADR: `docs/adr/0001-one-mobile-contract-for-all-labs.md`.
 
 **Status:** ready-for-agent
 
-- [ ] The shared module in this repo matches the knack17 edition of `lerm_mobile` (no behaviour changes in this ticket)
-- [ ] knack17 on the developer's machine runs with the shared module in place of its branch copy
-- [ ] The contract check logs in and passes for login, menus, installed apps, records list and record read on knack17 localhost
-- [ ] The contract check makes no request that creates or changes data unless explicitly enabled
-- [ ] The contract check can target any lab listed in the local logins file, but runs against a remote lab only when explicitly named
-- [ ] No password or login appears in any committed file
-- [ ] Nothing outside the mobile app and the mobile module is changed
+- [x] The shared module in this repo matches the knack17 edition of `lerm_mobile` (no behaviour changes in this ticket)
+- [x] knack17 on the developer's machine runs with the shared module in place of its branch copy
+- [x] The contract check logs in and passes for login, menus, installed apps, records list and record read on knack17 localhost
+- [x] The contract check makes no request that creates or changes data unless explicitly enabled
+- [x] The contract check can target any lab listed in the local logins file, but runs against a remote lab only when explicitly named
+- [x] No password or login appears in any committed file
+- [x] Nothing outside the mobile app and the mobile module is changed
