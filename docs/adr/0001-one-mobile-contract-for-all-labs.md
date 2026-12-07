@@ -15,7 +15,7 @@ The result: no lab had every feature working.
 
 ## Decision
 
-1. **One real copy.** `lerm_mobile` is edited only in this repo, at `odoo/lerm_mobile/`. A sync script copies it, unchanged, into every live lab branch of `lerm_civil_products` and commits locally; a human reviews and pushes. The script refuses to overwrite a branch whose copy was edited since the last sync.
+1. **One real copy.** `lerm_mobile` is edited only in this repo, at `server/lerm_mobile/`. A sync script copies it, unchanged, into every live lab branch of `lerm_civil_products` and commits locally; a human reviews and pushes. The script refuses to overwrite a branch whose copy was edited since the last sync.
 2. **Thin routes.** A `/mobile/*` route validates input, calls a method on the lab's own model, and returns a fixed shape. Lab-specific process stays in that lab's `lerm_civil`; `lerm_mobile` contains no lab-specific code.
 3. **Server-driven app.** `/mobile/capabilities` returns a contract version and the features the lab supports, detected from what the lab's models actually provide. The app shows only supported features, never checks which lab it is talking to, and treats a server without `/mobile/capabilities` as contract version 0 (basic features only).
 4. **Additive changes only.** Once contract version 1 ships, routes and response fields may be added but never removed or renamed; a breaking change requires a new contract version.
