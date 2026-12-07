@@ -8,7 +8,11 @@ Spec: `../spec.md`.
 
 **Status:** ready-for-agent
 
-- [ ] Before deleting, confirmed that every request handled by the duplicate copy is handled by the shared module
-- [ ] The duplicate handler file and its registration are removed on the three branches, and nothing else in the core module changes
-- [ ] knack17 localhost still starts and the contract check passes, with each request answered by the shared module
-- [ ] Local commits only; nothing pushed
+- [x] Before deleting, confirmed that every request handled by the duplicate copy is handled by the shared module
+- [x] The duplicate handler file and its registration are removed on the three branches, and nothing else in the core module changes
+- [x] knack17 localhost still starts and the contract check passes, with each request answered by the shared module
+- [x] Local commits only; nothing pushed
+
+## Comments
+
+Done as local commits (not pushed) in the lab repo: knack17_lerm `c271825ba`, lerm_structwel `e7b03497e` (file deleted; it was never imported on these two), lerm_nbml `62442da7f` (file deleted and its import removed from `lerm_civil/controllers/__init__.py`). Every route in the deleted copies exists in `server/lerm_mobile`. Contract check passes on knack17 localhost after restart. Not run on an nbml server (no local instance). geonyms and infra still import an empty copy of the file; left alone (out of scope).

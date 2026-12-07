@@ -279,6 +279,65 @@ def check_record_read(ctx):
     return "%s #%s, %d fields" % (ctx["model"], rec_id, len(data))
 
 
+# The lists the app opens with status tabs, and the field it groups them by.
+STATUS_MODELS = ("lerm.civil.srf", "lerm.srf.sample", "lerm.eln")
+STATUS_FIELD = "state"
+
+
+def _status_list(ctx, model, **extra):
+    params = {"model": model, "limit": 20, "offset": 0, "search": "", "search_field": "",
+              "group_by": STATUS_FIELD}
+    params.update(extra)
+    return expect_success(ctx["client"].call("/mobile/records", params), "records(%s)" % model)
+
+
+@check("status groups")
+def check_status_groups(ctx):
+    """Grouped records answer with one tab per status: title, count over the whole search, filter."""
+    need(ctx, "uid")
+    found, details = {}, []
+    for model in STATUS_MODELS:
+        result = _status_list(ctx, model)
+        groups = result.get("groups")
+        expect(isinstance(groups, list), "%s: no groups in a grouped records answer" % model)
+        expect(groups or not result.get("total_count"), "%s: %d records but no groups"
+               % (model, result.get("total_count") or 0))
+        for g in groups:
+            expect(isinstance(g.get("title"), str) and isinstance(g.get("count"), int)
+                   and isinstance(g.get("domain"), list), "%s: malformed group %r" % (model, g))
+        total = sum(g["count"] for g in groups)
+        expect(total == result.get("total_count"), "%s: group counts add up to %d, total_count is %r"
+               % (model, total, result.get("total_count")))
+        found[model] = groups
+        details.append("%s: %s" % (model, ", ".join("%s %d" % (g["title"], g["count"]) for g in groups) or "empty"))
+    ctx["status_groups"] = found
+    return "; ".join(details)
+
+
+@check("group filter")
+def check_group_filter(ctx):
+    """Sending one tab's filter narrows the records and total_count to that status (read-only)."""
+    status_groups = need(ctx, "status_groups")
+    details = []
+    for model, groups in status_groups.items():
+        nonempty = [g for g in groups if g["count"]]
+        if not nonempty:
+            details.append("%s: no records" % model)
+            continue
+        group = min(nonempty, key=lambda g: g["count"])
+        result = _status_list(ctx, model, group_domain=group["domain"], limit=group["count"] + 5)
+        expect(result.get("total_count") == group["count"], "%s tab %s: total_count %r, tab says %d"
+               % (model, group["title"], result.get("total_count"), group["count"]))
+        records = result.get("records") or []
+        expect(len(records) == group["count"], "%s tab %s: %d records, tab says %d"
+               % (model, group["title"], len(records), group["count"]))
+        other = [r.get(STATUS_FIELD) for r in records
+                 if (str(r.get(STATUS_FIELD)) if r.get(STATUS_FIELD) else "None") != group["title"]]
+        expect(not other, "%s tab %s: records from other statuses %r" % (model, group["title"], other[:3]))
+        details.append("%s: %s -> %d" % (model, group["title"], len(records)))
+    return "; ".join(details)
+
+
 # The contract version this check (and the app) speaks, and the requests the app
 # sends for each feature. A feature the server reports on must answer all of them.
 CONTRACT_VERSION = 1

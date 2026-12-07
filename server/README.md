@@ -1,6 +1,7 @@
 # Server side of LERM Mobile
 
 - `lerm_mobile/` is the one real copy of the Odoo mobile module. Edit it here, never inside a lab branch; it is copied unchanged into each live lab's branch of the lab repo.
+- `sync_lerm_mobile.py` copies `lerm_mobile/` into every live lab branch of the lab repo and commits it there locally.
 - `contract_check.py` checks that a lab's server honours the mobile contract, talking HTTP exactly as the phone does.
 
 ## Contract check
@@ -35,3 +36,28 @@ docker exec demo17-web-1 odoo -d knack1 -u lerm_mobile --stop-after-init --no-ht
 docker restart demo17-web-1                                      # after any Python change
 python3 server/contract_check.py
 ```
+
+## Syncing the module into the lab branches
+
+Standard library only. Copies `server/lerm_mobile/` (as committed at the app repo's `HEAD`) unchanged into `lerm_mobile/` on each live lab branch of the lab repo: `knack17_lerm`, `lerm_structwel`, `lerm_nbml`, `lerm_geonyms`, `lerm_genstru`, `lerm_infra`. Each branch that changes gets one local commit; nothing is ever pushed. Review the commits, then push them yourself.
+
+```sh
+python3 server/sync_lerm_mobile.py --lab-repo ~/Dev/odoo/demo17/demo17-practice-addon17 --dry-run   # report only
+python3 server/sync_lerm_mobile.py --lab-repo ~/Dev/odoo/demo17/demo17-practice-addon17             # all live labs
+python3 server/sync_lerm_mobile.py --lab-repo ... --branch lerm_nbml                             # just one (repeatable)
+python3 server/sync_lerm_mobile.py --lab-repo ... --overwrite lerm_nbml                          # approve replacing a differing copy
+python3 -m unittest server/test_sync_lerm_mobile.py                                              # tests (throwaway repos in a temp dir)
+```
+
+What it does per branch, and what it refuses:
+
+- **Only `lerm_mobile/` changes.** The commit is built with git plumbing (`mktree` + `commit-tree` + `update-ref`), replacing just the top-level `lerm_mobile` entry of the branch's tree. Junk in the old copy (`__pycache__`, `.pyc`, `.DS_Store`) is dropped; a copy holding only junk (genstru) counts as no module, so the module is simply added.
+- **Up to date → no commit.** If the branch's `lerm_mobile` already equals the shared module, nothing happens; running twice makes no new commits.
+- **Branch only on the remote** (`origin/lerm_geonyms` etc.): a local branch tracking it is created first (`--remote` picks another remote). The commit goes on the local branch only.
+- **Checked-out branches.** If the branch is checked out in a working tree (`knack17_lerm` in the lab repo itself, `lerm_structwel` in its worktree), that tree's `lerm_mobile/` is updated along with the branch (`git read-tree -m -u old new`, the same fast-forward a branch switch does); other files, staged work and untracked files there are left alone. If that tree has uncommitted changes under `lerm_mobile/` (untracked `__pycache__` aside), the branch is refused with the list of files.
+- **Last synced.** Each sync commit carries trailers `Lerm-Mobile-Tree: <tree hash of the synced copy>` and `Lerm-Mobile-Source: <app commit>`; the latest such commit on the branch is what was last synced. A branch's copy is safe to replace when it matches that, or any committed version of `server/lerm_mobile/` in this repo's history (file modes ignored), or holds no module. Otherwise the branch is **refused**, the difference is printed (edits made on the branch since the last sync, or for a first sync what the sync would change), and the other branches still sync. The exit code is 1 if any branch was refused or skipped.
+- **Approving a differing copy (first sync or lab-side edits).** Read the printed diff, move anything worth keeping into `server/lerm_mobile/` here, commit, then re-run with `--overwrite BRANCH` for that branch. On the first real sync this is expected for `lerm_nbml`, `lerm_geonyms` and `lerm_infra`, which carry their own older editions; `knack17_lerm` and `lerm_structwel` already hold the shared module's first version and need no approval (their commit only drops the executable bit the files had there).
+- **Uncommitted changes in `server/lerm_mobile/`** stop the whole run: every lab copy must match an app commit.
+- Only the six live lab branches can be named; dead labs and `main` are never touched.
+
+`--dry-run` changes no branch or working tree (it may add unreferenced git objects to the lab repo).

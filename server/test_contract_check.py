@@ -113,5 +113,49 @@ class Reporting(unittest.TestCase):
         self.assertNotIn("tester@", out.getvalue())
 
 
+class FakeRecordsServer:
+    """Answers /mobile/records over an in-memory list, with or without group support."""
+
+    def __init__(self, states, groups=True, honours_filter=True):
+        self.rows = [{"id": i + 1, "state": st} for i, st in enumerate(states)]
+        self.groups, self.honours_filter = groups, honours_filter
+
+    def call(self, route, params=None):
+        assert route == "/mobile/records", route
+        rows = self.rows
+        result = {"success": True, "fields": {"state": {"label": "Status", "type": "selection"}}}
+        if self.groups and params.get("group_by") == "state":
+            titles = sorted({r["state"] for r in rows})
+            result["groups"] = [{"title": t, "count": sum(r["state"] == t for r in rows),
+                                 "domain": [["state", "=", t]]} for t in titles]
+        if self.honours_filter and params.get("group_domain"):
+            wanted = params["group_domain"][0][2]
+            rows = [r for r in rows if r["state"] == wanted]
+        start = params.get("offset", 0)
+        result.update(records=rows[start:start + params.get("limit", 20)], total_count=len(rows))
+        return result
+
+
+class StatusGroups(unittest.TestCase):
+    STATES = ["1-draft", "1-draft", "1-draft", "2-confirm"]
+
+    def run_group_checks(self, server):
+        ctx = {"client": server, "uid": 2}
+        return cc.check_status_groups(ctx), cc.check_group_filter(ctx)
+
+    def test_groups_and_group_filter_pass_on_a_server_that_supports_them(self):
+        groups_detail, filter_detail = self.run_group_checks(FakeRecordsServer(self.STATES))
+        self.assertIn("1-draft 3", groups_detail)
+        self.assertIn("2-confirm", filter_detail)
+
+    def test_server_without_groups_fails(self):
+        with self.assertRaises(cc.CheckFailed):
+            cc.check_status_groups({"client": FakeRecordsServer(self.STATES, groups=False), "uid": 2})
+
+    def test_server_ignoring_the_group_filter_fails(self):
+        with self.assertRaises(cc.CheckFailed):
+            self.run_group_checks(FakeRecordsServer(self.STATES, honours_filter=False))
+
+
 if __name__ == "__main__":
     unittest.main()
