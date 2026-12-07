@@ -157,5 +157,96 @@ class StatusGroups(unittest.TestCase):
             self.run_group_checks(FakeRecordsServer(self.STATES, honours_filter=False))
 
 
+class RecordingServer:
+    """Answers every request with a rejection-shaped result and records what was called."""
+
+    def __init__(self):
+        self.calls = []
+
+    def call(self, route, params=None):
+        self.calls.append(route)
+        if route == "/mobile/records":
+            return {"success": True, "records": [], "total_count": 0, "fields": {}, "groups": []}
+        return {"success": False, "error": "missing parameters"}
+
+
+ALL_ON = {name: True for name in cc.FEATURE_REQUESTS}
+
+
+class ReadOnlyByDefault(unittest.TestCase):
+    def test_features_check_calls_no_write_request_in_read_only_mode(self):
+        server = RecordingServer()
+        cc.check_features_consistent({"client": server, "features": ALL_ON, "allow_writes": False})
+        self.assertTrue(server.calls, "nothing was probed")
+        self.assertFalse(set(server.calls) & cc.WRITE_REQUESTS, server.calls)
+
+    def test_with_writes_enabled_write_requests_are_probed_too(self):
+        server = RecordingServer()
+        cc.check_features_consistent({"client": server, "features": ALL_ON, "allow_writes": True})
+        self.assertIn("/mobile/add_sample", server.calls)
+
+    def test_known_write_requests_are_classed_as_writes(self):
+        for route in ("/mobile/allot_sample", "/mobile/ftp_upload", "/mobile/add_sample",
+                      "/mobile/update_sample", "/mobile/record_create", "/mobile/record_update",
+                      "/mobile/call_button"):
+            self.assertIn(route, cc.WRITE_REQUESTS)
+
+    def test_run_checks_tells_checks_whether_writes_are_on(self):
+        seen = []
+        saved = cc.CHECKS[:]
+        cc.CHECKS[:] = [{"name": "peek", "fn": lambda ctx: seen.append(ctx.get("allow_writes")), "writes": False}]
+        try:
+            cc.run_checks({}, allow_writes=False, out=io.StringIO())
+            cc.run_checks({}, allow_writes=True, out=io.StringIO())
+        finally:
+            cc.CHECKS[:] = saved
+        self.assertEqual(seen, [False, True])
+
+
+class PerRequestReport(unittest.TestCase):
+    def report(self, ctx, allow_writes=False):
+        out = io.StringIO()
+        failures = cc.request_report(ctx, allow_writes=allow_writes, out=out)
+        lines = {l.split()[1]: l for l in out.getvalue().splitlines() if l.split()[0] in ("PASS", "FAIL", "SKIP")}
+        return failures, lines
+
+    def test_every_contract_request_gets_a_line(self):
+        _, lines = self.report({})
+        self.assertEqual(set(lines), set(cc.CONTRACT_REQUESTS))
+
+    def test_requests_are_reported_with_the_outcome_of_the_checks_that_called_them(self):
+        server = RecordingServer()
+        saved = cc.CHECKS[:]
+        cc.CHECKS[:] = [
+            {"name": "reads", "fn": lambda ctx: ctx["client"].call("/mobile/record_read"), "writes": False},
+            {"name": "breaks", "fn": lambda ctx: (ctx["client"].call("/mobile/name_search"),
+                                                  cc.expect(False, "bad answer")), "writes": False},
+        ]
+        try:
+            ctx = {"client": server}
+            cc.run_checks(ctx, out=io.StringIO())
+        finally:
+            cc.CHECKS[:] = saved
+        failures, lines = self.report(ctx)
+        self.assertTrue(lines["/mobile/record_read"].startswith("PASS"))
+        self.assertIn("reads", lines["/mobile/record_read"])
+        self.assertTrue(lines["/mobile/name_search"].startswith("FAIL"))
+        self.assertTrue(lines["/mobile/model_fields"].startswith("FAIL"), "an unexercised read request fails")
+        self.assertGreaterEqual(failures, 2)
+
+    def test_writes_skipped_unless_enabled_and_deliberate_skips_give_a_reason(self):
+        _, lines = self.report({})
+        self.assertTrue(lines["/mobile/record_create"].startswith("SKIP"))
+        self.assertIn("--allow-writes", lines["/mobile/record_create"])
+        for route, reason in cc.NOT_EXERCISED.items():
+            self.assertTrue(lines[route].startswith("SKIP"), route)
+            self.assertIn(reason, lines[route])
+
+    def test_deliberate_skips_are_not_failures(self):
+        failures, _ = self.report({})
+        reads = [r for r in cc.CONTRACT_REQUESTS if r not in cc.WRITE_REQUESTS and r not in cc.NOT_EXERCISED]
+        self.assertEqual(failures, len(reads))
+
+
 if __name__ == "__main__":
     unittest.main()

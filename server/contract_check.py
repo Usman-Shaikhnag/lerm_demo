@@ -93,6 +93,7 @@ class MobileClient:
         self.url = base_url(url)
         self.timeout = timeout
         self.session_id = ""
+        self.calls = []     # every /mobile request sent, for the per-request report
 
     def _post(self, path, params):
         headers = {
@@ -134,6 +135,7 @@ class MobileClient:
 
     def call(self, route, params=None):
         """A /mobile/* request. Returns `result`; a JSON-RPC error is a failure."""
+        self.calls.append(route)
         data, _ = self._post(route, params or {})
         if data.get("error"):
             err = data["error"]
@@ -277,7 +279,73 @@ def check_record_read(ctx):
     expect(data.get("id") == rec_id, "asked for id %s, got %r" % (rec_id, data.get("id")))
     missing = [f for f in ctx["list_fields"] if f not in data]
     expect(not missing, "fields shown in the list missing from the read: %s" % missing)
+    ctx["record"] = data
     return "%s #%s, %d fields" % (ctx["model"], rec_id, len(data))
+
+
+@check("name search")
+def check_name_search(ctx):
+    """A many2one picker's search: results have id and name, the limit holds, and
+    searching one result's name finds that record again (read-only)."""
+    model = need(ctx, "model")
+
+    def search(query, limit):
+        result = expect_success(ctx["client"].call("/mobile/name_search", {
+            "model": model, "query": query, "limit": limit, "domain": []}), "name_search")
+        found = result.get("records")
+        expect(isinstance(found, list) and len(found) <= limit, "records missing or limit %d ignored" % limit)
+        expect(all(isinstance(r.get("id"), int) and isinstance(r.get("name"), str) for r in found),
+               "a result without id/name")
+        return found
+    first = search("", 3)
+    if not first:
+        raise Skipped("%s has no records to search" % model)
+    target = first[0]
+    again = search(target["name"], 20)
+    expect(target["id"] in [r["id"] for r in again], "%r did not find #%s" % (target["name"], target["id"]))
+    return "%r -> %d match(es)" % (target["name"], len(again))
+
+
+@check("model fields")
+def check_model_fields(ctx):
+    """The form layout lists fields, and every field it places is described (read-only)."""
+    model = need(ctx, "model")
+    result = expect_success(ctx["client"].call("/mobile/model_fields", {"model": model}), "model_fields")
+    fields, layout = result.get("fields"), result.get("layout")
+    expect(isinstance(fields, dict) and fields, "fields missing or empty")
+    expect(isinstance(layout, list) and layout, "layout missing or empty")
+    expect(all({"type", "string", "required", "readonly"} <= set(f) for f in fields.values()),
+           "a field lacks type/string/required/readonly")
+
+    def placed(nodes):
+        for node in nodes or []:
+            if node.get("type") == "field" and node.get("name"):
+                yield node["name"]
+            yield from placed(node.get("children"))
+    undescribed = sorted(set(placed(layout)) - set(fields))
+    expect(not undescribed, "layout places undescribed fields: %s" % undescribed[:5])
+    ctx["form_fields"] = fields
+    return "%s: %d field(s)" % (model, len(fields))
+
+
+@check("onchange")
+def check_onchange(ctx):
+    """Changing a field on an existing record answers the recomputed values without
+    saving anything (no methods_to_call, so only Odoo's in-memory record is used)."""
+    record, fields = need(ctx, "record"), need(ctx, "form_fields")
+    simple = [n for n, f in fields.items() if f["type"] in ("char", "text") and not f["readonly"] and n in record]
+    if not simple:
+        raise Skipped("form has no editable text field")
+    values = {n: record[n] for n in fields if n in record}
+    result = expect_success(ctx["client"].call("/mobile/onchange", {
+        "model": ctx["model"], "record_id": record["id"], "values": values,
+        "field_name": simple[0], "field_names": list(fields)}), "onchange")
+    expect(isinstance(result.get("changes"), dict), "changes is not an object")
+    after = expect_success(ctx["client"].call("/mobile/record_read", {"model": ctx["model"], "id": record["id"]}),
+                           "record_read")["data"]
+    changed = sorted(k for k in record if after.get(k) != record[k])
+    expect(not changed, "onchange changed the saved record: %s" % changed[:5])
+    return "%s changed -> %d recomputed value(s)" % (simple[0], len(result["changes"]))
 
 
 # The lists the app opens with status tabs, and the field it groups them by.
@@ -339,6 +407,31 @@ def check_group_filter(ctx):
     return "; ".join(details)
 
 
+# Every request in the mobile contract (what the app sends, plus model_fields).
+CONTRACT_REQUESTS = (
+    "/mobile/capabilities", "/mobile/installed_apps", "/mobile/app_menus", "/mobile/records",
+    "/mobile/record_read", "/mobile/name_search", "/mobile/model_fields", "/mobile/onchange",
+    "/mobile/sample_wizard_data", "/mobile/record_create", "/mobile/record_update",
+    "/mobile/call_button", "/mobile/add_sample", "/mobile/update_sample", "/mobile/allot_sample",
+    "/mobile/render_pdf", "/mobile/download_report", "/mobile/ftp_upload", "/mobile/ftp_download",
+)
+# Requests that can create or change data on the server. Read-only mode never
+# sends them, not even with empty params.
+WRITE_REQUESTS = {
+    "/mobile/record_create", "/mobile/record_update", "/mobile/call_button",
+    "/mobile/add_sample", "/mobile/update_sample", "/mobile/allot_sample", "/mobile/ftp_upload",
+    "/mobile/render_pdf",       # a report may store its PDF as an attachment
+    "/mobile/download_report",  # runs a record's print button, which may write
+}
+# Requests no check exercises on purpose, and why.
+NOT_EXERCISED = {
+    "/mobile/allot_sample": "assigns real samples to technicians",
+    "/mobile/render_pdf": "a report may store its PDF as an attachment on a real record",
+    "/mobile/download_report": "runs a real record's print button, which may change it",
+    "/mobile/ftp_upload": "writes to the lab's external file store",
+    "/mobile/ftp_download": "needs a known file on the lab's external file store",
+}
+
 # The contract version this check (and the app) speaks, and the requests the app
 # sends for each feature. A feature the server reports on must answer all of them.
 CONTRACT_VERSION = 1
@@ -372,14 +465,18 @@ def check_capabilities(ctx):
 @check("features consistent")
 def check_features_consistent(ctx):
     """Every request of a feature that is on is answered. Empty params only, so
-    each handler rejects the call before touching data; a few read-only requests
-    are also checked for their real answer."""
+    each handler rejects the call before touching data; requests that can write
+    are sent only with --allow-writes. A few read-only requests are also checked
+    for their real answer."""
     features = need(ctx, "features")
-    client, notes = ctx["client"], []
+    client, notes, held_back = ctx["client"], [], []
     for feature, routes in FEATURE_REQUESTS.items():
         if not features.get(feature):
             continue
         for route in routes:
+            if route in WRITE_REQUESTS and not ctx.get("allow_writes"):
+                held_back.append(route)
+                continue
             try:
                 result = client.call(route, {})
             except CheckFailed as e:
@@ -397,8 +494,10 @@ def check_features_consistent(ctx):
         expect_success(client.call("/mobile/sample_wizard_data", {"srf_id": ctx["records"][0]["id"]}),
                        "sample_wizard_data")
         notes.append("wizard data ok")
+    if held_back:
+        notes.append("not sent (can write): %s" % ", ".join(r.rsplit("/", 1)[1] for r in held_back))
     on = [f for f in FEATURE_REQUESTS if features.get(f)]
-    return "%d feature(s) on, all requests answered%s" % (len(on), "; " + ", ".join(notes) if notes else "")
+    return "%d feature(s) on, requests answered%s" % (len(on), "; " + "; ".join(notes) if notes else "")
 
 
 SAMPLE_MODEL = "lerm.srf.sample"
@@ -499,9 +598,10 @@ def _delete(client, model, rec_id):
 
 @check("add and edit sample", writes=True)
 def check_add_and_edit_sample(ctx):
-    """On a throwaway SRF it creates: the lab refuses a sample without parameters
-    (readable error), adds one through the lab's wizard, edits it, then deletes
-    everything it created."""
+    """On a throwaway SRF it creates (record_create) and updates (record_update):
+    the lab refuses a sample without parameters (readable error), adds one through
+    the lab's wizard (reporting exactly that sample), edits it, then deletes
+    everything it created (call_button unlink)."""
     choice = need(ctx, "sample_choice")
     client = ctx["client"]
     template = expect_success(client.call("/mobile/record_read", {"model": SRF_MODEL, "id": choice["srf_id"]}),
@@ -514,6 +614,14 @@ def check_add_and_edit_sample(ctx):
                              "record_create(srf)")
     srf_id, sample_ids, notes, leftovers = created["id"], [], [], []
     try:
+        renamed = THROWAWAY_MARK + " (updated)"
+        expect_success(client.call("/mobile/record_update", {
+            "model": SRF_MODEL, "id": srf_id, "values": {"client_refrence": renamed}}), "record_update(srf)")
+        srf = expect_success(client.call("/mobile/record_read", {"model": SRF_MODEL, "id": srf_id}),
+                             "record_read(srf)")["data"]
+        expect(srf.get("client_refrence") == renamed, "record_update not saved: %r" % srf.get("client_refrence"))
+        notes.append("created and updated SRF #%s" % srf_id)
+
         extra = {f["name"]: f.get("value") or (time.strftime("%Y-%m-%d") if f["type"] == "date" else False)
                  for f in choice["required_fields"]}
         base = {"srf_id": srf_id, "discipline_id": choice["discipline_id"], "group_id": choice["group_id"],
@@ -534,8 +642,10 @@ def check_add_and_edit_sample(ctx):
         srf = expect_success(client.call("/mobile/record_read", {"model": SRF_MODEL, "id": srf_id}),
                              "record_read(srf)")["data"]
         on_srf = _ids(srf.get("samples"))
+        reported = sample_ids
         sample_ids = sorted(set(sample_ids) | set(on_srf))
         expect(len(on_srf) == 1, "SRF has %d samples after adding one" % len(on_srf))
+        expect(reported == on_srf, "add_sample reported %r, the SRF has %r" % (reported, on_srf))
         sample = expect_success(client.call("/mobile/record_read", {"model": SAMPLE_MODEL, "id": on_srf[0]}),
                                 "record_read(sample)")["data"]
         expect(_m2o_id(sample.get("material_id")) == choice["material_id"], "added sample has another material")
@@ -582,7 +692,11 @@ def check_add_and_edit_sample(ctx):
 def run_checks(ctx, allow_writes=False, out=sys.stdout):
     """Run every registered check; print one line per check. Returns the failure count."""
     failures = 0
+    ctx["allow_writes"] = allow_writes
+    by_request = ctx.setdefault("by_request", {})
     for item in CHECKS:
+        calls = getattr(ctx.get("client"), "calls", None)
+        before = len(calls) if calls is not None else 0
         if item["writes"] and not allow_writes:
             status, detail = "SKIP", "changes data; enable with --allow-writes"
         else:
@@ -596,6 +710,32 @@ def run_checks(ctx, allow_writes=False, out=sys.stdout):
                 status, detail = "FAIL", "%s: %s" % (type(e).__name__, e)
         failures += status == "FAIL"
         print("%-4s  %-22s %s" % (status, item["name"], detail), file=out)
+        for route in dict.fromkeys((calls or [])[before:]):
+            by_request.setdefault(route, []).append((status, item["name"]))
+    return failures
+
+
+def request_report(ctx, allow_writes=False, out=None):
+    """One line per contract request: the outcome of the checks that sent it, or
+    why it was not sent. A read-only request no check sent is a failure."""
+    failures, by_request, out = 0, ctx.get("by_request") or {}, out or sys.stdout
+    print("Per request:", file=out)
+    for route in CONTRACT_REQUESTS:
+        seen = by_request.get(route, [])
+        names = ", ".join(name for _, name in seen)
+        if route in NOT_EXERCISED:
+            status, detail = "SKIP", NOT_EXERCISED[route] + (
+                "; answers an empty request (%s)" % names if seen else "")
+        elif any(s == "FAIL" for s, _ in seen):
+            status, detail = "FAIL", "by " + names
+        elif any(s == "PASS" for s, _ in seen):
+            status, detail = "PASS", "by " + names
+        elif route in WRITE_REQUESTS and not allow_writes:
+            status, detail = "SKIP", "changes data; enable with --allow-writes"
+        else:
+            status, detail = "FAIL", "not exercised by any check" + (" (%s skipped)" % names if seen else "")
+        failures += status == "FAIL"
+        print("%-4s  %-28s %s" % (status, route, detail), file=out)
     return failures
 
 
@@ -620,6 +760,7 @@ def main(argv=None):
                                              "on" if args.allow_writes else "off"))
     ctx = {"lab": lab, "client": MobileClient(lab["url"]), "preferred_model": "lerm.civil.srf"}
     failures = run_checks(ctx, allow_writes=args.allow_writes)
+    failures += request_report(ctx, allow_writes=args.allow_writes)
     print("%s: %d failed" % ("FAIL" if failures else "PASS", failures))
     return 1 if failures else 0
 
