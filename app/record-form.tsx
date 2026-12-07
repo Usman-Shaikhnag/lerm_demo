@@ -19,7 +19,7 @@ import { WebView } from 'react-native-webview';
 import SRFForm from './srf';
 import SampleForm from './sample';
 import ELNForm from './eln';
-import { useFeatures } from '@/lib/capabilities';
+import { useFeatures } from '@/lib/server-contract';
 
 export default function RecordForm() {
     const router = useRouter();

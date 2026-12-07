@@ -5,7 +5,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
 import AddEditSampleWizard from '@/components/AddEditSampleWizard';
-import { useFeatures } from '@/lib/capabilities';
+import { useFeatures } from '@/lib/server-contract';
 import DocumentPickerField from '@/components/DocumentPickerField';
 import DocumentCaptureField from '@/components/DocumentCaptureField';
 import React, { useCallback, useEffect, useState } from 'react';

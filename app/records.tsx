@@ -2,7 +2,7 @@ import { COLORS } from '@/constants/colors';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
-import { useFeatures } from '@/lib/capabilities';
+import { useFeatures } from '@/lib/server-contract';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
     ActivityIndicator,
@@ -171,6 +171,17 @@ export default function Records() {
     useEffect(() => {
         fetchRecords({ reset: true });
     }, [model]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // The server's answer may arrive after the first fetch (which then used local
+    // tabs): once group_tabs is known to be on, fetch again to get the server's tabs.
+    const groupTabsSeen = useRef(features.group_tabs);
+    useEffect(() => {
+        if (features.group_tabs === groupTabsSeen.current) return;
+        groupTabsSeen.current = features.group_tabs;
+        if (!groupBy) return;
+        setActiveGroupFilter(null);
+        fetchRecords({ reset: true, groupTitle: null });
+    }, [features.group_tabs]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const groupedRecords = useMemo(() => {
         if (!groupBy) return [];

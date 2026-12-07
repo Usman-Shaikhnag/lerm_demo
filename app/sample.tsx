@@ -26,7 +26,7 @@ if (Constants.appOwnership !== 'expo') {
 }
 
 import DocumentCaptureField from '@/components/DocumentCaptureField';
-import { useFeatures } from '@/lib/capabilities';
+import { useFeatures } from '@/lib/server-contract';
 import DocumentPickerField from '@/components/DocumentPickerField';
 import React, { useCallback, useEffect, useState } from 'react';
 import {

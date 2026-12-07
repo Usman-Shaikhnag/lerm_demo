@@ -1,5 +1,5 @@
 import { COLORS } from '@/constants/colors'
-import { refreshCapabilities } from '@/lib/capabilities'
+import { refreshServerContract } from '@/lib/server-contract'
 import { Ionicons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
 import { useRouter } from 'expo-router'
@@ -175,7 +175,7 @@ const SignIn = () => {
           await SecureStore.setItemAsync("database", dbToUse);
         }
         console.log("Setting session id", sessionId);
-        await refreshCapabilities(formattedUrl, sessionId);
+        await refreshServerContract(formattedUrl, sessionId);
         setError("");
         router.replace("/");
       } else {

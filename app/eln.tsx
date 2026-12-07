@@ -1,5 +1,5 @@
 import DocumentCaptureField from '@/components/DocumentCaptureField';
-import { useFeatures } from '@/lib/capabilities';
+import { useFeatures } from '@/lib/server-contract';
 import DocumentPickerField from '@/components/DocumentPickerField';
 import Many2oneSelect from '@/components/Many2oneSelect';
 import { COLORS } from '@/constants/colors';

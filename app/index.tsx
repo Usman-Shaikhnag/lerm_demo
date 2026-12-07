@@ -14,7 +14,7 @@ import {
   View,
 } from 'react-native';
 import { styles } from '../assets/styles/home.styles';
-import { clearCapabilities, ensureCapabilities, MISMATCH_MESSAGES, Mismatch } from '@/lib/capabilities';
+import { clearServerContract, ensureServerContract, MISMATCH_MESSAGES, Mismatch } from '@/lib/server-contract';
 
 interface OdooApp {
   name: string;
@@ -92,7 +92,7 @@ export default function Index() {
 
       // Once per session: after sign-in it is already known; after a restart with a
       // stored session this is where it is asked for.
-      ensureCapabilities().then((caps) => setMismatch(caps.mismatch));
+      ensureServerContract().then((contract) => setMismatch(contract.mismatch));
 
       const response = await fetch(`${serverUrl}/mobile/installed_apps`, {
         method: 'POST',
@@ -151,7 +151,7 @@ export default function Index() {
       await SecureStore.deleteItemAsync('uid');
       await SecureStore.deleteItemAsync('session_id');
       await SecureStore.deleteItemAsync('database');
-      await clearCapabilities();
+      await clearServerContract();
       router.replace('/sign-in');
     } catch (error) {
       console.error('Sign-out error:', error);
