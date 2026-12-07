@@ -8,10 +8,14 @@ Spec: `../spec.md`. ADR: `docs/adr/0001-one-mobile-contract-for-all-labs.md`. Gl
 
 **Status:** ready-for-agent
 
-- [ ] Running the script leaves each live lab branch with an identical copy of the shared module, as one local commit per branch
-- [ ] Nothing is pushed
-- [ ] A branch whose copy was edited since the last sync is skipped, with the difference shown, and the others still sync
-- [ ] genstru gains the module
-- [ ] Running it twice with no changes produces no new commits
-- [ ] The script touches only the module's folder on each branch
-- [ ] Dead lab branches and `main` are never touched
+- [x] Running the script leaves each live lab branch with an identical copy of the shared module, as one local commit per branch
+- [x] Nothing is pushed
+- [x] A branch whose copy was edited since the last sync is skipped, with the difference shown, and the others still sync
+- [x] genstru gains the module
+- [x] Running it twice with no changes produces no new commits
+- [x] The script touches only the module's folder on each branch
+- [x] Dead lab branches and `main` are never touched
+
+## Comments
+
+Verified on a throwaway clone of the lab repo set up like the real one (knack17_lerm checked out in the main tree with an unrelated local edit, lerm_structwel in a linked worktree, nbml local, geonyms/genstru/infra only as `origin/*`, plus untracked `__pycache__` in both checked-out trees) and by `server/test_sync_lerm_mobile.py`. Script: `server/sync_lerm_mobile.py`, usage in `server/README.md`. First real run: nbml, geonyms and infra need `--overwrite` after reviewing their diffs; knack17 and structwel get a mode-only commit (755 -> 644).
