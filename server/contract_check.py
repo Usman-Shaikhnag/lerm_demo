@@ -14,10 +14,13 @@ Standard library only.
 import argparse
 import json
 import os
+import subprocess
 import sys
 import time
 import urllib.error
 import urllib.request
+
+import throwaway
 
 LOGINS_FILENAME = "database_copy_info"
 LOCAL_HOSTS = ("localhost", "127.0.0.1")
@@ -140,7 +143,12 @@ class MobileClient:
         if data.get("error"):
             err = data["error"]
             raise CheckFailed("%s: %s" % (route, (err.get("data") or {}).get("message") or err.get("message")))
-        return data.get("result")
+        result = data.get("result")
+        ignored = isinstance(result, dict) and result.get("ignored_params")
+        if ignored:
+            raise CheckFailed("%s ignored parameter(s) %s: the request did not do what was asked"
+                              % (route, ", ".join(ignored)))
+        return result
 
 
 # --------------------------------------------------------------------------
@@ -588,14 +596,6 @@ def check_sample_wizard_data(ctx):
 THROWAWAY_MARK = "THROWAWAY mobile contract check - safe to delete"
 
 
-def _delete(client, model, rec_id):
-    try:
-        result = client.call("/mobile/call_button", {"model": model, "id": rec_id, "method": "unlink"})
-        return bool(isinstance(result, dict) and result.get("success"))
-    except CheckFailed:
-        return False
-
-
 @check("add and edit sample", writes=True)
 def check_add_and_edit_sample(ctx):
     """On a throwaway SRF it creates (record_create) and updates (record_update):
@@ -604,15 +604,8 @@ def check_add_and_edit_sample(ctx):
     everything it created (call_button unlink)."""
     choice = need(ctx, "sample_choice")
     client = ctx["client"]
-    template = expect_success(client.call("/mobile/record_read", {"model": SRF_MODEL, "id": choice["srf_id"]}),
-                              "record_read(srf)")["data"]
-    srf_values = {f: _m2o_id(template.get(f)) for f in
-                  ("customer", "billing_customer", "contact_person", "name_work", "contractor")
-                  if template.get(f)}
-    srf_values["client_refrence"] = THROWAWAY_MARK
-    created = expect_success(client.call("/mobile/record_create", {"model": SRF_MODEL, "values": srf_values}),
-                             "record_create(srf)")
-    srf_id, sample_ids, notes, leftovers = created["id"], [], [], []
+    srf_id = throwaway.create_throwaway_srf(client, choice["srf_id"], mark=THROWAWAY_MARK)
+    notes, leftovers = [], []
     try:
         renamed = THROWAWAY_MARK + " (updated)"
         expect_success(client.call("/mobile/record_update", {
@@ -643,7 +636,6 @@ def check_add_and_edit_sample(ctx):
                              "record_read(srf)")["data"]
         on_srf = _ids(srf.get("samples"))
         reported = sample_ids
-        sample_ids = sorted(set(sample_ids) | set(on_srf))
         expect(len(on_srf) == 1, "SRF has %d samples after adding one" % len(on_srf))
         expect(reported == on_srf, "add_sample reported %r, the SRF has %r" % (reported, on_srf))
         sample = expect_success(client.call("/mobile/record_read", {"model": SAMPLE_MODEL, "id": on_srf[0]}),
@@ -666,23 +658,10 @@ def check_add_and_edit_sample(ctx):
         expect(set(_ids(sample.get("parameters"))) == set(choice["parameter_ids"]), "edit changed the parameters")
         notes.append("edited #%s" % sample["id"])
     finally:
-        range_ids, register_ids = set(), set()
-        for sid in sample_ids:
-            try:
-                data = client.call("/mobile/record_read", {"model": SAMPLE_MODEL, "id": sid}).get("data") or {}
-                if data.get("sample_range_id"):
-                    range_ids.add(_m2o_id(data["sample_range_id"]))
-                regs = client.call("/mobile/records", {"model": "lerm.sample.register", "limit": 50, "offset": 0,
-                                                       "search": "", "search_field": "", "group_by": "",
-                                                       "action_domain": [["sample", "=", sid]]})
-                register_ids.update(r["id"] for r in (regs or {}).get("records") or [])
-            except CheckFailed:
-                pass
-        for model, ids in (("lerm.sample.register", sorted(register_ids)), (SAMPLE_MODEL, sample_ids),
-                           ("sample.range.line", sorted(range_ids)), (SRF_MODEL, [srf_id])):
-            for rec_id in ids:
-                if not _delete(client, model, rec_id):
-                    leftovers.append("%s #%s" % (model, rec_id))
+        try:
+            leftovers = throwaway.delete_throwaway_srf(client, srf_id)
+        except (throwaway.UnsafeDelete, throwaway.NotThrowaway) as e:
+            leftovers = ["SRF #%s (%s)" % (srf_id, e)]
         if leftovers:
             print("      left on the server, delete by hand: %s" % ", ".join(leftovers))
     expect(not leftovers, "could not delete: %s" % ", ".join(leftovers))
@@ -756,6 +735,11 @@ def main(argv=None):
     if args.allow_writes and not is_local(lab["url"]):
         raise SystemExit("--allow-writes is only allowed against a lab on this machine.")
 
+    if args.allow_writes:
+        try:
+            print("Snapshot before writes: %s" % throwaway.snapshot_db(lab))
+        except (throwaway.NoSnapshot, OSError, subprocess.CalledProcessError) as e:
+            raise SystemExit("No snapshot, so no writes: %s" % e)
     print("Lab %s  %s  db=%s  writes=%s" % (lab["name"], base_url(lab["url"]), lab["db"],
                                              "on" if args.allow_writes else "off"))
     ctx = {"lab": lab, "client": MobileClient(lab["url"]), "preferred_model": "lerm.civil.srf"}

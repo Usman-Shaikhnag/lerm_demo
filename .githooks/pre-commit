@@ -1,0 +1,3 @@
+#!/bin/sh
+# Runs the same checks as `npm run check` before every commit.
+exec npm run --silent check

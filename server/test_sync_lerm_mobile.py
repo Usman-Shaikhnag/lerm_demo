@@ -27,7 +27,7 @@ MODULE_V1 = {
 
 def git(cwd, *args, env=None):
     return subprocess.run(["git", "-C", cwd, *args], check=True, capture_output=True,
-                          text=True, env=env).stdout.strip()
+                          text=True, env=env or sync.clean_env()).stdout.strip()
 
 
 def write_files(root, files):

@@ -22,6 +22,14 @@ import ELNForm from './eln';
 import { useFeatures } from '@/lib/server-contract';
 
 export default function RecordForm() {
+    const { model } = useLocalSearchParams<{ model: string }>();
+    if (model === 'lerm.civil.srf') return <SRFForm />;
+    if (model === 'lerm.srf.sample') return <SampleForm />;
+    if (model === 'lerm.eln') return <ELNForm />;
+    return <WebRecordForm />;
+}
+
+function WebRecordForm() {
     const router = useRouter();
     const { model, record_id, title, action_id } = useLocalSearchParams<{ model: string; record_id?: string; title?: string; action_id?: string }>();
 
@@ -33,18 +41,6 @@ export default function RecordForm() {
     const [webviewLoading, setWebviewLoading] = useState(true);
     const webviewRef = useRef<WebView>(null);
     const features = useFeatures();
-
-    if (model === 'lerm.civil.srf') {
-        return <SRFForm />;
-    }
-    
-    if (model === 'lerm.srf.sample') {
-        return <SampleForm />;
-    }
-
-    if (model === 'lerm.eln') {
-        return <ELNForm />;
-    }
 
     useEffect(() => {
         const init = async () => {

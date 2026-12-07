@@ -5,6 +5,9 @@ import logging
 import json
 _logger = logging.getLogger(__name__)
 
+RECORDS_PARAMS = {'model', 'limit', 'offset', 'search', 'search_field', 'group_by', 'order',
+                  'action_domain', 'action_id', 'group_domain'}
+
 class MobileAppController(http.Controller):
 
     @http.route('/mobile/login_with_session', type='json', auth='none', methods=['POST'], csrf=False, cors='*')
@@ -336,6 +339,11 @@ class MobileAppController(http.Controller):
             model_name = data.get('model')
             if not model_name:
                 return {'success': False, 'error': 'Missing model'}
+            # A misspelt parameter (e.g. 'domain' for 'action_domain') would silently widen the
+            # search; name it in the answer so callers can tell.
+            ignored_params = sorted(set(data) - RECORDS_PARAMS)
+            if ignored_params:
+                _logger.warning("/mobile/records ignored parameter(s): %s", ", ".join(ignored_params))
 
             limit = data.get('limit', 20)
             offset = data.get('offset', 0)
@@ -537,6 +545,7 @@ class MobileAppController(http.Controller):
                 'groups': groups_meta,
                 'limit': limit,
                 'offset': offset,
+                'ignored_params': ignored_params,
             }
 
         except Exception as e:

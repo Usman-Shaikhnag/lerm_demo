@@ -18,9 +18,21 @@ class GitError(Exception):
     pass
 
 
+# Variables git sets for hooks (and some tools) that point every git command at one repo;
+# drop them so each command acts on the repo it names with -C.
+_REPO_ENV = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_OBJECT_DIRECTORY",
+             "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_COMMON_DIR", "GIT_PREFIX")
+
+
+def clean_env(extra=None):
+    env = {k: v for k, v in os.environ.items() if k not in _REPO_ENV}
+    env.update(extra or {})
+    return env
+
+
 def git(repo, *args, input=None, env=None):
     proc = subprocess.run(["git", "-C", repo, *args], input=input, capture_output=True, text=True,
-                          env={**os.environ, **(env or {})})
+                          env=clean_env(env))
     if proc.returncode != 0:
         raise GitError(f"git {' '.join(args)}: {proc.stderr.strip()}")
     return proc.stdout
@@ -45,9 +57,9 @@ def copy_tree(src_repo, tree, dst_repo):
             sha = copy_tree(src_repo, sha, dst_repo)
         else:
             data = subprocess.run(["git", "-C", src_repo, "cat-file", "blob", sha], capture_output=True,
-                                  check=True).stdout
+                                  check=True, env=clean_env()).stdout
             got = subprocess.run(["git", "-C", dst_repo, "hash-object", "-w", "--stdin"], input=data,
-                                 capture_output=True, check=True).stdout.decode().strip()
+                                 capture_output=True, check=True, env=clean_env()).stdout.decode().strip()
             assert got == sha, (got, sha)
         lines.append(f"{mode} {typ} {sha}\t{name}")
     return git(dst_repo, "mktree", "-z", input="\0".join(lines) + "\0").strip()
@@ -118,7 +130,7 @@ def last_synced_tree(lab, ref):
 
 
 def ref_exists(lab, ref):
-    return subprocess.run(["git", "-C", lab, "show-ref", "--verify", "--quiet", ref]).returncode == 0
+    return subprocess.run(["git", "-C", lab, "show-ref", "--verify", "--quiet", ref], env=clean_env()).returncode == 0
 
 
 def module_diff(lab, a, b):

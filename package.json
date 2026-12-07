@@ -8,7 +8,11 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "typecheck": "tsc --noEmit",
+    "test:server": "cd server && python3 -m unittest test_*.py",
+    "check": "npm run typecheck && npm run lint && npm run test:server",
+    "prepare": "git config core.hooksPath .githooks"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",

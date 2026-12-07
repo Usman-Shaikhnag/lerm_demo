@@ -3,6 +3,7 @@
 - `lerm_mobile/` is the one real copy of the Odoo mobile module. Edit it here, never inside a lab branch; it is copied unchanged into each live lab's branch of the lab repo.
 - `sync_lerm_mobile.py` copies `lerm_mobile/` into every live lab branch of the lab repo and commits it there locally.
 - `contract_check.py` checks that a lab's server honours the mobile contract, talking HTTP exactly as the phone does.
+- `throwaway.py` creates and deletes throwaway SRFs on the local lab, with a database snapshot first.
 
 ## Contract check
 
@@ -12,9 +13,7 @@ Standard library only (Python 3.8+). Lab addresses and logins come from the git-
 python3 server/contract_check.py                    # knack17 on this machine (the lab whose url is localhost)
 python3 server/contract_check.py --lab Structwel    # a remote lab: only when named explicitly
 python3 server/contract_check.py --allow-writes     # also run checks that create or change data (localhost labs only)
-python3 -m unittest server/test_contract_check.py   # offline tests of the check's own safety rules
-python3 -m unittest server/test_features.py         # offline tests of feature detection (fake registry)
-python3 -m unittest server/test_sample_form.py      # offline tests of the add/edit-sample request mapping
+npm run test:server                                  # every offline test in server/ (also part of npm run check)
 ```
 
 ## Feature map
@@ -25,7 +24,7 @@ python3 -m unittest server/test_sample_form.py      # offline tests of the add/e
 
 `/mobile/sample_wizard_data`, `/mobile/add_sample`, `/mobile/update_sample` live in `lerm_mobile/controllers/sample_wizard.py` (request mapping in `sample_form.py`, pure Python). They open the lab's own wizard the way the web's buttons do (`lerm.civil.srf.open_new_sample_add_wizard()` / `lerm.srf.sample.edit_sample()`, with the SRF or sample as `active_id`), whether that returns a pre-filled wizard (`res_id`) or defaults in its context. The app's values are set field by field in web order (discipline, group, material, ...), running the lab's own `onchange()` after each, then the lab's button (`add_sample()` / `edit_current_sample()`) is pressed inside a savepoint. Choices offered are the wizard view's own field domains evaluated on the form, so lab filtering (department scope, parameter tables) applies. The wizard data also lists `required_fields`: fields the lab's wizard requires (model `required` or view `required="1"`) that the screen doesn't collect, e.g. a report due date; the app shows them and sends `extra_values`. Lab errors (`UserError`, `ValidationError`, ...) come back as `{success: false, error}`. The lab's add button returns nothing identifying the new samples, so `add_sample` reports those newer than before the press, on this SRF, created by this user in this transaction (`added_samples_domain`). Why this is a full form driver rather than a thin route: `docs/adr/0002-add-edit-sample-drives-the-labs-own-wizard.md`.
 
-The contract check reads wizard data for an existing sample's SRF (read-only). With `--allow-writes` it creates a throwaway SRF (marked `THROWAWAY mobile contract check`) and updates it (`record_create`, `record_update`), checks a sample without parameters is refused, adds and edits a sample, then deletes the sample, its register and range line, and the SRF through `/mobile/call_button` `unlink`; anything it couldn't delete is printed.
+The contract check reads wizard data for an existing sample's SRF (read-only). With `--allow-writes` it creates a throwaway SRF (marked `THROWAWAY mobile contract check`) and updates it (`record_create`, `record_update`), checks a sample without parameters is refused, adds and edits a sample, then deletes it all with `throwaway.delete_throwaway_srf` (registers, samples, range lines, then the SRF; every lookup checked before the first delete); anything it couldn't delete is printed. `--allow-writes` takes a `pg_dump` snapshot first and refuses to run without one.
 
 Output is one `PASS` / `FAIL` / `SKIP` line per check, then one per contract request (`CONTRACT_REQUESTS`): the outcome of the checks that sent it, `SKIP` with the reason for requests not exercised on purpose (`NOT_EXERCISED`: allotment, PDF rendering, FTP), and `FAIL` for a read-only request no check sent. The exit code is 1 if anything failed. Read-only by default: requests that can change data (`WRITE_REQUESTS`) are never sent, not even with empty params, unless `--allow-writes` is given, and `--allow-writes` is refused for any lab not on this machine. Read-only checks also cover `name_search`, `model_fields` and `onchange` (without `methods_to_call`, so nothing is saved).
 
@@ -35,14 +34,7 @@ Add a function decorated with `@check("name")` in `contract_check.py`. Checks ru
 
 ## Running knack17 locally with this module
 
-The lab repo is mounted into the `demo17-web-1` container. After changing the module, copy it into the lab working tree (`lerm_mobile/`), then:
-
-```sh
-docker exec demo17-web-1 odoo -d knack1 -u lerm_mobile --stop-after-init --no-http \
-  --db_host db --db_port 5432 --db_user odoo --db_password odoo   # after manifest/data changes
-docker restart demo17-web-1                                      # after any Python change
-python3 server/contract_check.py
-```
+Deploying, the test database, and creating or deleting records there: `docs/agents/local-lab-server.md`.
 
 ## Syncing the module into the lab branches
 
@@ -53,7 +45,6 @@ python3 server/sync_lerm_mobile.py --lab-repo ~/Dev/odoo/demo17/demo17-practice-
 python3 server/sync_lerm_mobile.py --lab-repo ~/Dev/odoo/demo17/demo17-practice-addon17             # all live labs
 python3 server/sync_lerm_mobile.py --lab-repo ... --branch lerm_nbml                             # just one (repeatable)
 python3 server/sync_lerm_mobile.py --lab-repo ... --overwrite lerm_nbml                          # approve replacing a differing copy
-python3 -m unittest server/test_sync_lerm_mobile.py                                              # tests (throwaway repos in a temp dir)
 ```
 
 What it does per branch, and what it refuses:
