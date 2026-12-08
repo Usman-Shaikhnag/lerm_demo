@@ -57,6 +57,13 @@ FEATURES = {
     'group_tabs': {
         'requests': ['/mobile/records'],
     },
+    # A sample's review request: the lab's own form, where reviewers assign Lab IDs.
+    # The app opens it on the web form, so it needs only the generic button request.
+    'sample_review': {
+        'requests': ['/mobile/call_button'],
+        'operations': [('lerm.srf.sample', 'open_request_review'),
+                       ('sample.request.review', None)],
+    },
 }
 
 

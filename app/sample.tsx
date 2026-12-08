@@ -443,6 +443,34 @@ export default function SampleForm() {
         );
     };
 
+    // The lab's review request form (where reviewers assign Lab IDs) opens on the web form.
+    const handleRequestReview = async () => {
+        try {
+            setActionLoading(true);
+            const sessionId = await SecureStore.getItemAsync('session_id');
+            const serverUrl = await SecureStore.getItemAsync('server_url');
+            const response = await fetch(`${serverUrl}/mobile/call_button`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'Cookie': `session_id=${sessionId}` },
+                body: JSON.stringify({ jsonrpc: '2.0', params: { model: 'lerm.srf.sample', id: recordId, method: 'open_request_review' } }),
+            });
+            const data = await response.json();
+            if (data.result?.success && data.result?.res_model && data.result?.res_id) {
+                router.push({
+                    pathname: '/record-form',
+                    params: { model: data.result.res_model, record_id: String(data.result.res_id), title: 'Review Request' },
+                });
+            } else {
+                Alert.alert('Error', data.result?.error || 'Could not open the review request.');
+            }
+        } catch (err) {
+            console.error('Review request error:', err);
+            Alert.alert('Error', 'Could not open the review request.');
+        } finally {
+            setActionLoading(false);
+        }
+    };
+
     const handleDownloadReport = async (method: string) => {
         try {
             setActionLoading(true);
@@ -631,6 +659,9 @@ export default function SampleForm() {
                     if (features.sample_allotment && record.state !== '1-allotment_pending') {
                         actions.push({ label: 'Re-Allot', icon: 'swap-horizontal-outline', color: '#F57C00', onPress: () => openAllotmentModal(true) });
                     }
+                    if (features.sample_review) {
+                        actions.push({ label: 'Request Review', icon: 'clipboard-outline', color: COLORS.primary, onPress: handleRequestReview });
+                    }
                     // Print buttons corresponding to Odoo XML
                     if (features.pdf_report) {
                         actions.push({ label: 'Print Datasheet', icon: 'document-text-outline', color: '#1976D2', onPress: () => handleDownloadReport('print_datasheet') });
@@ -684,6 +715,15 @@ export default function SampleForm() {
                         <Text style={styles.label}>Sample ID (KES No)</Text>
                         <TextInput style={styles.readonlyInput} value={record.kes_no || ''} editable={false} placeholder="New" />
                     </View>
+
+                    {/* Only labs that assign Lab IDs (through the review request) have these fields. */}
+                    {!!(record.lab_id || record.lab_ids_raw) && (
+                        <View style={styles.inputContainer}>
+                            <Text style={styles.label}>Lab ID</Text>
+                            <TextInput style={[styles.readonlyInput, { height: undefined, minHeight: 44, paddingVertical: 10 }]}
+                                value={String(record.lab_ids_raw || record.lab_id).split(',').join('\n')} editable={false} multiline />
+                        </View>
+                    )}
 
                     <Many2oneSelect label="SRF" model="lerm.civil.srf" value={record.srf_id || null} onChange={(val) => handleFieldChange('srf_id', val)} readonly={true} />
                     <Many2oneSelect label="Discipline" model="lerm_civil.discipline" value={record.discipline_id || null} onChange={(val) => handleFieldChange('discipline_id', val)} readonly={true} />

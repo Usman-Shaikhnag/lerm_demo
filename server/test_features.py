@@ -44,6 +44,7 @@ ALL_ROUTES = {
     "/mobile/records", "/mobile/render_pdf", "/mobile/download_report",
     "/mobile/allot_sample", "/mobile/ftp_upload", "/mobile/ftp_download",
     "/mobile/sample_wizard_data", "/mobile/add_sample", "/mobile/update_sample",
+    "/mobile/call_button",
 }
 
 
@@ -51,7 +52,8 @@ def full_lab():
     """A lab whose code provides every operation the app's features need."""
     return FakeEnv({
         "lerm.civil.srf": FakeModel(["open_new_sample_add_wizard"]),
-        "lerm.srf.sample": FakeModel(["edit_sample"]),
+        "lerm.srf.sample": FakeModel(["edit_sample", "open_request_review"]),
+        "sample.request.review": FakeModel(),
         "create.srf.sample.wizard": FakeModel(["add_sample", "edit_current_sample"]),
         "sample.allotment.wizard": FakeModel(["allot_sample"]),
         "sample.reallocation.wizard": FakeModel(["reallocate_current_sample"]),
@@ -77,6 +79,7 @@ class FeatureMap(unittest.TestCase):
             "documents": True,
             "pdf_report": True,
             "group_tabs": True,
+            "sample_review": True,
         })
 
     def test_add_sample_off_when_the_lab_has_no_add_sample_operation(self):
@@ -127,6 +130,14 @@ class FeatureMap(unittest.TestCase):
         result = detect(env)
         self.assertFalse(result["documents"])
         self.assertTrue(result["pdf_report"])
+
+    def test_sample_review_off_when_the_lab_has_no_review_request(self):
+        lab = full_lab()
+        lab["lerm.srf.sample"] = FakeModel(["edit_sample"])
+        del lab["sample.request.review"]
+        found = detect(lab)
+        self.assertFalse(found["sample_review"])
+        self.assertTrue(found["add_edit_sample"])
 
     def test_group_tabs_follow_the_records_request(self):
         self.assertTrue(detect(full_lab())["group_tabs"])

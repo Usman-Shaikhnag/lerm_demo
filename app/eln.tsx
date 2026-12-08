@@ -1,13 +1,14 @@
 import DocumentCaptureField from '@/components/DocumentCaptureField';
 import { useFeatures } from '@/lib/server-contract';
 import DocumentPickerField from '@/components/DocumentPickerField';
+import ElnResultsTable from '@/components/ElnResultsTable';
 import Many2oneSelect from '@/components/Many2oneSelect';
 import { COLORS } from '@/constants/colors';
 import { Ionicons } from '@expo/vector-icons';
 import DateTimePicker from '@react-native-community/datetimepicker';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import * as SecureStore from 'expo-secure-store';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
     ActivityIndicator,
     Alert,
@@ -62,6 +63,8 @@ export default function ELNForm() {
 
     // Store current values
     const [record, setRecord] = useState<any>({});
+    const [loadCount, setLoadCount] = useState(0);   // remounts the results table on every reload
+    const [savedStartDate, setSavedStartDate] = useState<string | false>(false);   // as on the server
 
     const isReadonly = recordId !== 0 && !['1-draft', '5-alloted'].includes(record.state);
 
@@ -104,6 +107,8 @@ export default function ELNForm() {
                 });
 
                 setRecord(parsedRecord);
+                setSavedStartDate(fetched.start_date || false);
+                setLoadCount((count) => count + 1);
             } else {
                 Alert.alert('Error', data.result?.error || 'Failed to load record.');
             }
@@ -125,6 +130,13 @@ export default function ELNForm() {
             });
         }
     }, [recordId, fetchRecord]);
+
+    // Coming back from the product calculation form: its Submit writes results onto this ELN.
+    const focusedOnce = useRef(false);
+    useFocusEffect(useCallback(() => {
+        if (focusedOnce.current && recordId) fetchRecord();
+        focusedOnce.current = true;
+    }, [recordId, fetchRecord]));
 
     const handleFieldChange = (field: string, value: any) => {
         setRecord((prev: any) => ({ ...prev, [field]: value }));
@@ -205,7 +217,10 @@ export default function ELNForm() {
                     pathname: '/record-form',
                     params: {
                         model: data.result.res_model,
-                        record_id: data.result.res_id ? String(data.result.res_id) : undefined
+                        record_id: data.result.res_id ? String(data.result.res_id) : undefined,
+                        // The form's Submit opens this ELN on the web; come back here instead.
+                        return_to_model: 'lerm.eln',
+                        return_to_id: String(recordId),
                     }
                 });
             } else {
@@ -220,6 +235,14 @@ export default function ELNForm() {
     };
 
     const handleAction = async (methodName: string, actionName: string) => {
+        // The lab's confirm compares Start Date with other dates and fails with a Python
+        // error when it is empty, so ask for it first. It must be saved: confirm reads the server.
+        if (methodName === 'confirm_eln' && !savedStartDate) {
+            Alert.alert('Start Date needed', record.start_date
+                ? 'Save the ELN first, so the Start Date reaches the server, then confirm.'
+                : 'Enter a Start Date and save the ELN before confirming it.');
+            return;
+        }
         Alert.alert(
             `Confirm ${actionName}`,
             `Are you sure you want to ${actionName.toLowerCase()} this ELN?`,
@@ -401,6 +424,14 @@ export default function ELNForm() {
                         )}
                     </View>
                 </View>
+
+                {recordId !== 0 && (record.parameters_result || []).length > 0 && (
+                    <>
+                        <Text style={styles.sectionHeader}>Parameters</Text>
+                        <ElnResultsTable key={loadCount} lines={record.parameters_result}
+                            readonly={isReadonly || !!record.eln_locked} />
+                    </>
+                )}
 
                 {recordId !== 0 && record.is_product_based_calculation && (
                     <View style={{ marginBottom: 20 }}>

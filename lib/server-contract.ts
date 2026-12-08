@@ -10,7 +10,7 @@ import { useEffect, useState } from 'react';
 /** The contract version this app speaks (see GLOSSARY.md "Contract version"). */
 export const APP_CONTRACT_VERSION = 1;
 
-export type Feature = 'add_edit_sample' | 'sample_allotment' | 'documents' | 'pdf_report' | 'group_tabs';
+export type Feature = 'add_edit_sample' | 'sample_allotment' | 'documents' | 'pdf_report' | 'group_tabs' | 'sample_review';
 export type Features = Record<Feature, boolean>;
 
 /** Login, menus, lists, view, edit, create, action buttons, related-record search and
@@ -21,6 +21,7 @@ export const BASIC_FEATURES: Features = {
   documents: false,
   pdf_report: false,
   group_tabs: false,
+  sample_review: false,
 };
 
 /** `app_outdated`: server speaks a newer contract; `server_outdated`: an older one. */

@@ -31,7 +31,12 @@ export default function RecordForm() {
 
 function WebRecordForm() {
     const router = useRouter();
-    const { model, record_id, title, action_id } = useLocalSearchParams<{ model: string; record_id?: string; title?: string; action_id?: string }>();
+    const { model, record_id, title, action_id, return_to_model, return_to_id } = useLocalSearchParams<{
+        model: string; record_id?: string; title?: string; action_id?: string;
+        // When the web form moves on to this record's form (e.g. a Submit that opens the ELN),
+        // the form is done: go back to the native screen instead of showing it on the web.
+        return_to_model?: string; return_to_id?: string;
+    }>();
 
     const [loading, setLoading] = useState(true);
     const [webviewUrl, setWebviewUrl] = useState('');
@@ -270,6 +275,16 @@ function WebRecordForm() {
     };    // JavaScript to inject into the WebView to improve mobile experience
     const injectedJS = `
         (function() {
+            // Report where the web client is, so the app can tell when the form has moved on.
+            var lastHref = '';
+            setInterval(function() {
+                var href = window.location.href;
+                if (href !== lastHref) {
+                    lastHref = href;
+                    window.ReactNativeWebView.postMessage(JSON.stringify({ type: 'location', href: href }));
+                }
+            }, 400);
+
             // Add meta viewport for proper scaling
             var meta = document.createElement('meta');
             meta.name = 'viewport';
@@ -452,6 +467,12 @@ function WebRecordForm() {
                 onMessage={(event) => {
                     try {
                         const data = JSON.parse(event.nativeEvent.data);
+                        if (data.type === 'location') {
+                            if (return_to_model && isRecordForm(data.href, return_to_model, return_to_id)) {
+                                router.back();
+                            }
+                            return;
+                        }
                         console.log('WebView message:', data.type, data.url || data.method);
                         if (data.type === 'report_download') {
                             // Intercepted from form.submit() or <a> click for /report/download
@@ -589,3 +610,12 @@ const localStyles = StyleSheet.create({
         fontWeight: '600',
     },
 });
+
+/** Whether a web client URL (e.g. `/web#id=12&model=lerm.eln&view_type=form`) shows `model`'s
+ * form, and record `id` when given. */
+function isRecordForm(href: string, model: string, id?: string): boolean {
+    const params = new URLSearchParams((href.split('#')[1] || '') + '&' + (href.split('?')[1] || '').split('#')[0]);
+    if (params.get('model') !== model) return false;
+    if (params.get('view_type') && params.get('view_type') !== 'form') return false;
+    return !id || params.get('id') === id;
+}

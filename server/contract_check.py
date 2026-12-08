@@ -449,6 +449,7 @@ FEATURE_REQUESTS = {
     "documents": ["/mobile/ftp_upload", "/mobile/ftp_download"],
     "pdf_report": ["/mobile/render_pdf", "/mobile/download_report"],
     "group_tabs": ["/mobile/records"],
+    "sample_review": ["/mobile/call_button"],
 }
 
 
