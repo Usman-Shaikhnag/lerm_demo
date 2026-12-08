@@ -1,3 +1,4 @@
+import ReportProgress, { useReportProgress } from '@/components/ReportProgress';
 import { useSelectionChoices, validChoice } from '@/lib/selection-choices';
 import Many2oneSelect from '@/components/Many2oneSelect';
 import { COLORS } from '@/constants/colors';
@@ -131,6 +132,7 @@ export default function SampleForm() {
     const [saving, setSaving] = useState(false);
     const [actionLoading, setActionLoading] = useState(false);
     const features = useFeatures();
+    const report = useReportProgress();
     // The lab's own choices; the lists above are only the fallback.
     const { lists: choices, fromServer } = useSelectionChoices('lerm.srf.sample', {
         sample_condition: SAMPLE_CONDITION_OPTIONS, scope: SCOPE_OPTIONS, days_casting: DAYS_CASTING_OPTIONS,
@@ -679,13 +681,13 @@ export default function SampleForm() {
                     }
                     // Print buttons corresponding to Odoo XML
                     if (features.pdf_report) {
-                        actions.push({ label: 'Print Datasheet', icon: 'document-text-outline', color: '#1976D2', onPress: () => handleDownloadReport('print_datasheet') });
+                        actions.push({ label: 'Print Datasheet', icon: 'document-text-outline', color: '#1976D2', onPress: () => report.track(handleDownloadReport)('print_datasheet') });
                     }
                     if (features.pdf_report && record.print_button_visible) {
-                        actions.push({ label: 'Print NABL Report', icon: 'download-outline', color: '#1976D2', onPress: () => handleDownloadReport('print_nabl_report') });
+                        actions.push({ label: 'Print NABL Report', icon: 'download-outline', color: '#1976D2', onPress: () => report.track(handleDownloadReport)('print_nabl_report') });
                     }
                     if (features.pdf_report && record.state === '4-in_report') {
-                        actions.push({ label: 'Print Non-NABL Report', icon: 'download-outline', color: '#1976D2', onPress: () => handleDownloadReport('print_non_nabl_report') });
+                        actions.push({ label: 'Print Non-NABL Report', icon: 'download-outline', color: '#1976D2', onPress: () => report.track(handleDownloadReport)('print_non_nabl_report') });
                     }
                     if (record.state === '3-pending_verification' || record.state === '5-pending_approval') {
                         const method = record.state === '3-pending_verification' ? 'approve_sample' : 'approve_pending_sample';
@@ -1008,6 +1010,7 @@ export default function SampleForm() {
                     </View>
                 </View>
             </Modal>
+            <ReportProgress visible={report.busy} />
         </View >
     );
 }

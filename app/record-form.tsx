@@ -1,3 +1,4 @@
+import ReportProgress, { useReportProgress } from '@/components/ReportProgress';
 import { COLORS } from '@/constants/colors';
 import { Ionicons } from '@expo/vector-icons';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -43,6 +44,7 @@ function WebRecordForm() {
     const [sessionId, setSessionId] = useState('');
     const [serverUrl, setServerUrl] = useState('');
     const [error, setError] = useState(false);
+    const report = useReportProgress();
     const [webviewLoading, setWebviewLoading] = useState(true);
     const webviewRef = useRef<WebView>(null);
     const features = useFeatures();
@@ -476,7 +478,7 @@ function WebRecordForm() {
                         console.log('WebView message:', data.type, data.url || data.method);
                         if (data.type === 'report_download') {
                             // Intercepted from form.submit() or <a> click for /report/download
-                            handleReportDownload(data.url);
+                            report.track(handleReportDownload)(data.url);
                         } else if (data.type === 'print_report' || data.type === 'print_button') {
                             const methodMap: Record<string, string> = {
                                 'print_datasheet': 'print_datasheet',
@@ -484,7 +486,7 @@ function WebRecordForm() {
                                 'print_non_nabl_report': 'print_non_nabl_report',
                             };
                             const method = methodMap[data.method] || data.method;
-                            handlePrintButtonClick(data.model, parseInt(data.id), method);
+                            report.track(handlePrintButtonClick)(data.model, parseInt(data.id), method);
                         }
                     } catch (e) {
                         console.error('WebView message parse error:', e);
@@ -513,16 +515,17 @@ function WebRecordForm() {
                         url.match(/\.(pdf|xlsx|xls|csv|zip)(\?|$)/)
                     ) {
                         console.log('Intercepted report URL:', url);
-                        handleReportDownload(url);
+                        report.track(handleReportDownload)(url);
                         return false; // Prevent WebView from navigating
                     }
                     return true;
                 }}
                 onFileDownload={({ nativeEvent }) => {
                     console.log('File download:', nativeEvent.downloadUrl);
-                    handleReportDownload(nativeEvent.downloadUrl);
+                    report.track(handleReportDownload)(nativeEvent.downloadUrl);
                 }}
             />
+            <ReportProgress visible={report.busy} />
         </View>
     );
 }
