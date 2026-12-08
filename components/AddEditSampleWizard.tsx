@@ -16,6 +16,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '@/constants/colors';
 import * as SecureStore from 'expo-secure-store';
+import { useSelectionChoices, validChoice } from '@/lib/selection-choices';
 
 const SAMPLE_CONDITION_OPTIONS = [
     { value: 'satisfactory', label: 'Satisfactory' },
@@ -265,6 +266,16 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
     const [scope, setScope] = useState('nabl');
     const [casting, setCasting] = useState(false);
     const [daysCasting, setDaysCasting] = useState('3');
+    // The lab's own choices; the lists above are only the fallback.
+    const { lists: choices, fromServer } = useSelectionChoices('create.srf.sample.wizard', {
+        sample_condition: SAMPLE_CONDITION_OPTIONS, scope: SCOPE_OPTIONS, days_casting: DAYS_CASTING_OPTIONS,
+    });
+    // A default the app picked that this lab doesn't offer becomes the lab's first choice.
+    useEffect(() => {
+        if (!fromServer) return;
+        setSampleCondition((v) => validChoice(v, choices.sample_condition));
+        setScope((v) => validChoice(v, choices.scope));
+    }, [choices, fromServer, sampleCondition, scope]);
     const [dateCasting, setDateCasting] = useState('');
     const [sampleDescription, setSampleDescription] = useState('');
     const [gradeRequired, setGradeRequired] = useState(false);
@@ -481,7 +492,7 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
                 grade_id: grade?.id || false,
                 size_id: size?.id || false,
                 brand,
-                sample_condition: sampleCondition,
+                sample_condition: fromServer ? validChoice(sampleCondition, choices.sample_condition) : sampleCondition,
                 scope,
                 casting,
                 days_casting: daysCasting,
@@ -667,8 +678,8 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
                             </View>
                         )}
 
-                        <SelectionField label="Sample Condition" options={SAMPLE_CONDITION_OPTIONS} value={sampleCondition} onChange={setSampleCondition} readonly={isConfirmed} />
-                        <SelectionField label="Scope" options={SCOPE_OPTIONS} value={scope} onChange={setScope} readonly={isConfirmed} />
+                        <SelectionField label="Sample Condition" options={choices.sample_condition} value={sampleCondition} onChange={setSampleCondition} readonly={isConfirmed} />
+                        <SelectionField label="Scope" options={choices.scope} value={scope} onChange={setScope} readonly={isConfirmed} />
                         <WizardDropdown label="Lab Location" options={labLocations} value={labLocation} onChange={setLabLocation} placeholder="Select lab" readonly={isConfirmed} />
 
                         <View style={wizStyles.fieldContainer}>
@@ -694,7 +705,7 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
 
                         {casting && (
                             <>
-                                <SelectionField label="Days of Testing" options={DAYS_CASTING_OPTIONS} value={daysCasting} onChange={setDaysCasting} readonly={isConfirmed} />
+                                <SelectionField label="Days of Testing" options={choices.days_casting} value={daysCasting} onChange={setDaysCasting} readonly={isConfirmed} />
                                 <View style={wizStyles.fieldContainer}>
                                     <Text style={wizStyles.label}>Date of Casting</Text>
                                     <TouchableOpacity disabled={isConfirmed} onPress={() => setShowCastingDatePicker(true)}>

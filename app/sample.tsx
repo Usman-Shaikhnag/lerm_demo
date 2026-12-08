@@ -1,3 +1,4 @@
+import { useSelectionChoices, validChoice } from '@/lib/selection-choices';
 import Many2oneSelect from '@/components/Many2oneSelect';
 import { COLORS } from '@/constants/colors';
 import { Ionicons } from '@expo/vector-icons';
@@ -130,6 +131,10 @@ export default function SampleForm() {
     const [saving, setSaving] = useState(false);
     const [actionLoading, setActionLoading] = useState(false);
     const features = useFeatures();
+    // The lab's own choices; the lists above are only the fallback.
+    const { lists: choices, fromServer } = useSelectionChoices('lerm.srf.sample', {
+        sample_condition: SAMPLE_CONDITION_OPTIONS, scope: SCOPE_OPTIONS, days_casting: DAYS_CASTING_OPTIONS,
+    });
 
     // Allotment Modal State
     const [allotmentModalVisible, setAllotmentModalVisible] = useState(false);
@@ -252,6 +257,16 @@ export default function SampleForm() {
             });
         }
     }, [recordId, fetchRecord]);
+
+    // A new sample's defaults the app picked, where this lab doesn't offer them, become the lab's first choice.
+    useEffect(() => {
+        if (recordId || !fromServer) return;
+        setRecord((prev: any) => ({
+            ...prev,
+            sample_condition: validChoice(prev.sample_condition, choices.sample_condition),
+            scope: validChoice(prev.scope, choices.scope),
+        }));
+    }, [recordId, fromServer, choices]);
 
     const handleFieldChange = (field: string, value: any) => {
         setRecord((prev: any) => ({ ...prev, [field]: value }));
@@ -746,8 +761,8 @@ export default function SampleForm() {
                         <TextInput style={[styles.input, styles.readonlyInput]} value={record.client_sample_id || ''} onChangeText={(t) => handleFieldChange('client_sample_id', t)} editable={false} />
                     </View>
 
-                    <SelectionField label="Sample Condition" options={SAMPLE_CONDITION_OPTIONS} value={record.sample_condition} onChange={(val: string) => handleFieldChange('sample_condition', val)} readonly={isReadonly} />
-                    <SelectionField label="Scope" options={SCOPE_OPTIONS} value={record.scope} onChange={(val: string) => handleFieldChange('scope', val)} readonly={isReadonly} />
+                    <SelectionField label="Sample Condition" options={choices.sample_condition} value={record.sample_condition} onChange={(val: string) => handleFieldChange('sample_condition', val)} readonly={isReadonly} />
+                    <SelectionField label="Scope" options={choices.scope} value={record.scope} onChange={(val: string) => handleFieldChange('scope', val)} readonly={isReadonly} />
 
                     <View style={styles.inputContainer}>
                         <Text style={styles.label}>Sample Received Date (YYYY-MM-DD)</Text>
@@ -813,7 +828,7 @@ export default function SampleForm() {
 
                     {record.casting && (
                         <>
-                            <SelectionField label="Days of Testing" options={DAYS_CASTING_OPTIONS} value={record.days_casting ? String(record.days_casting) : ''} onChange={(val: string) => handleFieldChange('days_casting', val)} readonly={isReadonly} />
+                            <SelectionField label="Days of Testing" options={choices.days_casting} value={record.days_casting ? String(record.days_casting) : ''} onChange={(val: string) => handleFieldChange('days_casting', val)} readonly={isReadonly} />
 
                             <View style={styles.inputContainer}>
                                 <Text style={styles.label}>Date of Casting (YYYY-MM-DD)</Text>

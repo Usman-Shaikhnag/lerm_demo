@@ -1,5 +1,6 @@
 import { COLORS } from '@/constants/colors'
 import { refreshServerContract } from '@/lib/server-contract'
+import { resolveServerUrl } from '@/lib/server-url'
 import { Ionicons } from '@expo/vector-icons'
 import Constants from 'expo-constants'
 import { useRouter } from 'expo-router'
@@ -46,15 +47,13 @@ const SignIn = () => {
   };
 
   const fetchDatabases = async (url) => {
-    let trimmedUrl = (url || serverUrl).trim();
-    if (!trimmedUrl) return;
-
-    if (!/^https?:\/\//i.test(trimmedUrl)) {
-      trimmedUrl = `http://${trimmedUrl}`;
-    }
-    trimmedUrl = trimmedUrl.replace(/\/+$/, "");
+    if (!(url || serverUrl).trim()) return;
 
     setFetchingDbs(true);
+    // No http:// or https:// typed: find which one the server answers on, and show it.
+    const trimmedUrl = await resolveServerUrl(url || serverUrl);
+    setServerUrl(trimmedUrl);
+
     setDatabases([]);
     setSelectedDb("");
     setDbFetched(false);
@@ -103,11 +102,8 @@ const SignIn = () => {
       return;
     }
 
-    let formattedUrl = serverUrl.trim();
-    if (!/^https?:\/\//i.test(formattedUrl)) {
-      formattedUrl = `http://${formattedUrl}`;
-    }
-    formattedUrl = formattedUrl.replace(/\/+$/, "");
+    const formattedUrl = await resolveServerUrl(serverUrl);
+    setServerUrl(formattedUrl);
 
     if (databases.length > 1 && !selectedDb) {
       setError("Please select a database");
