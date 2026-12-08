@@ -47,6 +47,9 @@ const FIELD_NAMES = [
     'is_product_based_calculation'
 ];
 
+// Taken from the sample when the ELN is made; the app never changes them afterwards.
+const LOCKED_ONCE_CREATED = ['srf_id', 'sample_id', 'discipline', 'group', 'material', 'grade_id', 'size_id'];
+
 export default function ELNForm() {
     const router = useRouter();
     const params = useLocalSearchParams();
@@ -151,6 +154,7 @@ export default function ELNForm() {
             const valuesToSave: any = {};
             FIELD_NAMES.forEach(f => {
                 if (['eln_id', 'kes_no', 'state', 'srf_date', 'casting_date'].includes(f)) return;
+                if (recordId !== 0 && LOCKED_ONCE_CREATED.includes(f)) return;
                 const val = record[f];
                 if (val && typeof val === 'object' && val.id !== undefined) {
                     valuesToSave[f] = val.id;
@@ -341,8 +345,10 @@ export default function ELNForm() {
                         <TextInput style={styles.readonlyInput} value={record.eln_id || ''} editable={false} placeholder="New" />
                     </View>
 
-                    <Many2oneSelect label="SRF" model="lerm.civil.srf" value={record.srf_id || null} onChange={(val) => handleFieldChange('srf_id', val)} readonly={isReadonly} />
-                    <Many2oneSelect label="Sample" model="lerm.srf.sample" value={record.sample_id || null} onChange={(val) => handleFieldChange('sample_id', val)} readonly={isReadonly} />
+                    {/* An ELN belongs to its sample: once it exists, its SRF, Sample and the sample's
+                        discipline, group, material, grade and size are never changed here. */}
+                    <Many2oneSelect label="SRF" model="lerm.civil.srf" value={record.srf_id || null} onChange={(val) => handleFieldChange('srf_id', val)} readonly={isReadonly || recordId !== 0} />
+                    <Many2oneSelect label="Sample" model="lerm.srf.sample" value={record.sample_id || null} onChange={(val) => handleFieldChange('sample_id', val)} readonly={isReadonly || recordId !== 0} />
 
                     <View style={styles.inputContainer}>
                         <Text style={styles.label}>SRF Date</Text>
@@ -354,11 +360,11 @@ export default function ELNForm() {
                         <TextInput style={styles.readonlyInput} value={record.kes_no || ''} editable={false} />
                     </View>
 
-                    <Many2oneSelect label="Discipline" model="lerm_civil.discipline" value={record.discipline || null} onChange={(val) => handleFieldChange('discipline', val)} readonly={isReadonly} />
-                    <Many2oneSelect label="Group" model="lerm_civil.group" value={record.group || null} onChange={(val) => handleFieldChange('group', val)} readonly={isReadonly} />
-                    <Many2oneSelect label="Material" model="product.template" value={record.material || null} onChange={(val) => handleFieldChange('material', val)} readonly={isReadonly} />
-                    <Many2oneSelect label="Grade" model="lerm.grade.line" value={record.grade_id || null} onChange={(val) => handleFieldChange('grade_id', val)} readonly={isReadonly} />
-                    <Many2oneSelect label="Size" model="lerm.size.line" value={record.size_id || null} onChange={(val) => handleFieldChange('size_id', val)} readonly={isReadonly} />
+                    <Many2oneSelect label="Discipline" model="lerm_civil.discipline" value={record.discipline || null} onChange={(val) => handleFieldChange('discipline', val)} readonly={isReadonly || recordId !== 0} />
+                    <Many2oneSelect label="Group" model="lerm_civil.group" value={record.group || null} onChange={(val) => handleFieldChange('group', val)} readonly={isReadonly || recordId !== 0} />
+                    <Many2oneSelect label="Material" model="product.template" value={record.material || null} onChange={(val) => handleFieldChange('material', val)} readonly={isReadonly || recordId !== 0} />
+                    <Many2oneSelect label="Grade" model="lerm.grade.line" value={record.grade_id || null} onChange={(val) => handleFieldChange('grade_id', val)} readonly={isReadonly || recordId !== 0} />
+                    <Many2oneSelect label="Size" model="lerm.size.line" value={record.size_id || null} onChange={(val) => handleFieldChange('size_id', val)} readonly={isReadonly || recordId !== 0} />
                     <Many2oneSelect label="Technician" model="res.users" value={record.technician || null} onChange={(val) => handleFieldChange('technician', val)} readonly={isReadonly} />
 
                     <DocumentPickerField
