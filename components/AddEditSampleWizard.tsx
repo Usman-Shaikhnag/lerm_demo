@@ -16,29 +16,7 @@ import DateTimePicker from '@react-native-community/datetimepicker';
 import { Ionicons } from '@expo/vector-icons';
 import { COLORS } from '@/constants/colors';
 import * as SecureStore from 'expo-secure-store';
-import { useSelectionChoices, validChoice } from '@/lib/selection-choices';
-
-const SAMPLE_CONDITION_OPTIONS = [
-    { value: 'satisfactory', label: 'Satisfactory' },
-    { value: 'non_satisfactory', label: 'Non-Satisfactory' },
-];
-
-const SCOPE_OPTIONS = [
-    { value: 'nabl', label: 'NABL' },
-    { value: 'non_nabl', label: 'Non-NABL' },
-];
-
-const DAYS_CASTING_OPTIONS = [
-    { value: '1', label: '1 Days' },
-    { value: '3', label: '3 Days' },
-    { value: '7', label: '7 Days' },
-    { value: '14', label: '14 Days' },
-    { value: '21', label: '21 Days' },
-    { value: '28', label: '28 Days' },
-    { value: '45', label: '45 Days' },
-    { value: '56', label: '56 Days' },
-    { value: '112', label: '112 Days' },
-];
+import { SAMPLE_CHOICE_FALLBACKS, SAMPLE_DEFAULTS, useSelectionChoices, validChoice } from '@/lib/selection-choices';
 
 // ─── Help Components ────────────────────────────────────────────────────────
 function SelectionField({ label, options, value, onChange, readonly }: any) {
@@ -262,14 +240,12 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
 
     const [brand, setBrand] = useState('');
     const [sampleQty, setSampleQty] = useState('1');
-    const [sampleCondition, setSampleCondition] = useState('satisfactory');
-    const [scope, setScope] = useState('nabl');
+    const [sampleCondition, setSampleCondition] = useState(SAMPLE_DEFAULTS.sample_condition);
+    const [scope, setScope] = useState(SAMPLE_DEFAULTS.scope);
     const [casting, setCasting] = useState(false);
-    const [daysCasting, setDaysCasting] = useState('3');
+    const [daysCasting, setDaysCasting] = useState(SAMPLE_DEFAULTS.days_casting);
     // The lab's own choices; the lists above are only the fallback.
-    const { lists: choices, fromServer } = useSelectionChoices('create.srf.sample.wizard', {
-        sample_condition: SAMPLE_CONDITION_OPTIONS, scope: SCOPE_OPTIONS, days_casting: DAYS_CASTING_OPTIONS,
-    });
+    const { lists: choices, fromServer } = useSelectionChoices('create.srf.sample.wizard', SAMPLE_CHOICE_FALLBACKS);
     // A default the app picked that this lab doesn't offer becomes the lab's first choice.
     useEffect(() => {
         if (!fromServer) return;
@@ -401,10 +377,10 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
                 }
                 
                 setBrand(s.brand || '');
-                setSampleCondition(s.sample_condition || 'satisfactory');
-                setScope(s.scope || 'nabl');
+                setSampleCondition(s.sample_condition || SAMPLE_DEFAULTS.sample_condition);
+                setScope(s.scope || SAMPLE_DEFAULTS.scope);
                 setCasting(s.casting || false);
-                setDaysCasting(s.days_casting ? String(s.days_casting) : '3');
+                setDaysCasting(s.days_casting ? String(s.days_casting) : SAMPLE_DEFAULTS.days_casting);
                 setDateCasting(s.date_casting || '');
                 setSampleDescription(s.sample_description || '');
                 // Lab-required extra fields: show the sample's own value where it has one
@@ -436,8 +412,8 @@ export default function AddEditSampleWizard({ visible, onClose, srfId, editMode,
                 setDiscipline(null); setGroup(null); setMaterial(null);
                 setGrade(null); setSize(null); setSelectedParamIds([]);
                 setLabLocation(null); setBrand(''); setSampleQty('1');
-                setSampleCondition('satisfactory'); setScope('nabl');
-                setCasting(false); setDaysCasting('3'); setDateCasting('');
+                setSampleCondition(SAMPLE_DEFAULTS.sample_condition); setScope(SAMPLE_DEFAULTS.scope);
+                setCasting(false); setDaysCasting(SAMPLE_DEFAULTS.days_casting); setDateCasting('');
                 setSampleDescription(''); setGradeRequired(false);
                 setGroups([]); setMaterials([]); setGrades([]);
                 setSizes([]); setParameters([]);

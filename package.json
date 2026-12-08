@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test:server": "cd server && python3 -m unittest test_*.py",
     "check": "npm run typecheck && npm run lint && npm run test:server",
+    "check:native": "sh scripts/check-native-sync.sh",
     "prepare": "git config core.hooksPath .githooks"
   },
   "dependencies": {

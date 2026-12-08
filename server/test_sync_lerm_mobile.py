@@ -313,5 +313,115 @@ class EditsMadeOnALabBranch(Fixture):
         self.assertEqual(self.module_tree("lerm_nbml"), self.shared_listing())
 
 
+class KeepingUpWithOrigin(Fixture):
+    """Branches published on origin, which other people push to while we work."""
+
+    def setUp(self):
+        super().setUp()
+        for b in ("lerm_nbml", "lerm_infra"):
+            self.make_branch(b, None)
+        self.origin = os.path.join(self.tmp, "origin.git")
+        git(self.tmp, "clone", "-q", "--bare", self.lab, self.origin)
+        git(self.lab, "remote", "add", "origin", self.origin)
+        git(self.lab, "fetch", "-q", "origin")
+        for b in ("lerm_nbml", "lerm_infra"):
+            git(self.lab, "branch", "-q", "--set-upstream-to", f"origin/{b}", b)
+        self.other = os.path.join(self.tmp, "other")
+        git(self.tmp, "clone", "-q", self.origin, self.other)
+        git(self.other, "config", "user.email", "o@example.org")
+        git(self.other, "config", "user.name", "Other")
+        git(self.other, "config", "commit.gpgsign", "false")
+
+    def someone_pushes(self, branch, files, msg="their work"):
+        git(self.other, "checkout", "-q", branch)
+        git(self.other, "pull", "-q", "--ff-only")
+        write_files(self.other, files)
+        commit_all(self.other, msg)
+        git(self.other, "push", "-q", "origin", branch)
+        return git(self.other, "rev-parse", "HEAD")
+
+    def origin_tip(self, branch):
+        return git(self.origin, "rev-parse", f"refs/heads/{branch}")
+
+    def is_ancestor(self, a, b):
+        return subprocess.run(["git", "-C", self.lab, "merge-base", "--is-ancestor", a, b],
+                              env=sync.clean_env()).returncode == 0
+
+    def test_fetches_and_builds_on_what_others_pushed_since(self):
+        theirs = self.someone_pushes("lerm_nbml", {"lerm_civil/theirs.py": "# theirs\n"})
+
+        code, out = self.run_sync("--branch", "lerm_nbml")
+
+        self.assertEqual(code, 0, out)
+        self.assertTrue(self.is_ancestor(theirs, self.tip("lerm_nbml")), out)
+        self.assertEqual(self.module_tree("lerm_nbml"), self.shared_listing())
+
+    def test_a_sync_commit_overtaken_by_a_push_is_redone_on_top(self):
+        self.run_sync("--branch", "lerm_nbml")
+        theirs = self.someone_pushes("lerm_nbml", {"lerm_civil/theirs.py": "# theirs\n"})
+
+        code, out = self.run_sync("--branch", "lerm_nbml")
+
+        self.assertEqual(code, 0, out)
+        self.assertEqual(git(self.lab, "rev-parse", "lerm_nbml~1"), theirs)
+        self.assertEqual(self.module_tree("lerm_nbml"), self.shared_listing())
+
+    def test_own_unpublished_work_on_a_branch_that_fell_behind_is_refused(self):
+        git(self.lab, "checkout", "-q", "lerm_nbml")
+        write_files(self.lab, {"lerm_civil/mine.py": "# mine\n"})
+        commit_all(self.lab, "my work")
+        git(self.lab, "checkout", "-q", "main")
+        mine = self.tip("lerm_nbml")
+        self.someone_pushes("lerm_nbml", {"lerm_civil/theirs.py": "# theirs\n"})
+
+        code, out = self.run_sync("--branch", "lerm_nbml")
+
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.tip("lerm_nbml"), mine)
+        self.assertIn("rebase", out)
+
+    def test_push_publishes_every_synced_branch_without_force(self):
+        code, out = self.run_sync("--branch", "lerm_nbml", "--branch", "lerm_infra", "--push")
+
+        self.assertEqual(code, 0, out)
+        for b in ("lerm_nbml", "lerm_infra"):
+            self.assertEqual(self.origin_tip(b), self.tip(b), out)
+
+    def test_without_push_origin_is_untouched(self):
+        before = git(self.origin, "for-each-ref")
+
+        code, out = self.run_sync("--branch", "lerm_nbml", "--branch", "lerm_infra")
+
+        self.assertEqual(code, 0, out)
+        self.assertEqual(git(self.origin, "for-each-ref"), before)
+
+    def test_report_says_origins_commits_are_kept_and_names_deletions_outside_the_module(self):
+        git(self.lab, "checkout", "-q", "lerm_nbml")
+        git(self.lab, "rm", "-q", "lerm_civil/lerm_nbml.py")
+        commit_all(self.lab, "remove a file")
+        git(self.lab, "checkout", "-q", "main")
+
+        code, out = self.run_sync("--branch", "lerm_nbml")
+
+        self.assertEqual(code, 0, out)
+        self.assertRegex(out, r"lerm_nbml: .*origin's commits kept")
+        self.assertIn("deletes lerm_civil/lerm_nbml.py", out)
+        self.assertIn("lerm_mobile identical", out)
+
+    def test_push_is_withheld_when_a_branch_fails(self):
+        git(self.lab, "checkout", "-q", "lerm_nbml")
+        write_files(self.lab, {"lerm_civil/mine.py": "# mine\n"})
+        commit_all(self.lab, "my work")
+        git(self.lab, "checkout", "-q", "main")
+        self.someone_pushes("lerm_nbml", {"lerm_civil/theirs.py": "# theirs\n"})
+        infra_before = self.origin_tip("lerm_infra")
+
+        code, out = self.run_sync("--branch", "lerm_nbml", "--branch", "lerm_infra", "--push")
+
+        self.assertEqual(code, 1, out)
+        self.assertEqual(self.origin_tip("lerm_infra"), infra_before)
+        self.assertIn("nothing pushed", out)
+
+
 if __name__ == "__main__":
     unittest.main()

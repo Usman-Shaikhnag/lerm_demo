@@ -1,0 +1,76 @@
+{
+  "_about": "Sample choice lists the app has built in. The app shows the lab's own choices (lib/selection-choices.ts) and falls back to these; server/contract_check.py checks each lab against them. Edit here, not in the screens.",
+  "models": [
+    "create.srf.sample.wizard",
+    "lerm.srf.sample"
+  ],
+  "fields": {
+    "sample_condition": {
+      "default": "satisfactory",
+      "choices": [
+        [
+          "satisfactory",
+          "Satisfactory"
+        ],
+        [
+          "non_satisfactory",
+          "Non-Satisfactory"
+        ]
+      ]
+    },
+    "scope": {
+      "default": "nabl",
+      "choices": [
+        [
+          "nabl",
+          "NABL"
+        ],
+        [
+          "non_nabl",
+          "Non-NABL"
+        ]
+      ]
+    },
+    "days_casting": {
+      "default": "3",
+      "choices": [
+        [
+          "1",
+          "1 Days"
+        ],
+        [
+          "3",
+          "3 Days"
+        ],
+        [
+          "7",
+          "7 Days"
+        ],
+        [
+          "14",
+          "14 Days"
+        ],
+        [
+          "21",
+          "21 Days"
+        ],
+        [
+          "28",
+          "28 Days"
+        ],
+        [
+          "45",
+          "45 Days"
+        ],
+        [
+          "56",
+          "56 Days"
+        ],
+        [
+          "112",
+          "112 Days"
+        ]
+      ]
+    }
+  }
+}

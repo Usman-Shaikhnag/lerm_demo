@@ -1,3 +1,4 @@
+import sampleChoices from '@/constants/sample-choices.json';
 import * as SecureStore from 'expo-secure-store';
 import { useEffect, useState } from 'react';
 
@@ -56,3 +57,12 @@ export function useSelectionChoices(model: string, builtIn: ChoiceLists): LabCho
 export function validChoice(value: string | undefined, choices: Choice[]): string {
     return value && choices.some((c) => c.value === value) ? value : (choices[0]?.value ?? value ?? '');
 }
+
+type ChoiceField = { default: string; choices: string[][] };
+const asChoices = (field: ChoiceField) => field.choices.map(([value, label]) => ({ value, label }));
+
+/** The sample choice fields' built-in lists and defaults (constants/sample-choices.json). */
+export const SAMPLE_CHOICE_FALLBACKS: ChoiceLists = Object.fromEntries(
+    Object.entries(sampleChoices.fields as Record<string, ChoiceField>).map(([name, field]) => [name, asChoices(field)]));
+export const SAMPLE_DEFAULTS: Record<string, string> = Object.fromEntries(
+    Object.entries(sampleChoices.fields as Record<string, ChoiceField>).map(([name, field]) => [name, field.default]));

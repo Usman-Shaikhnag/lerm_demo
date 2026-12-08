@@ -29,6 +29,13 @@ docker restart demo17-web-1                                            # answers
 
 ## Data on `knack1`
 
+Look records up read-only with `server/lab.py`, which signs in for you and sends only reading requests (`--lab <Name>` for another lab):
+
+```sh
+python3 server/lab.py read lerm.eln 1622 [--fields state,start_date]
+python3 server/lab.py find lerm.eln --domain '[["state","=","1-draft"]]' [--limit 20]   # list-view fields only
+```
+
 Treat `knack1` as real data. Every record you create is a **throwaway**, made and deleted only through `server/throwaway.py`:
 
 ```sh

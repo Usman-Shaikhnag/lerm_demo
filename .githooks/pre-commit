@@ -1,3 +1,7 @@
 #!/bin/sh
-# Runs the same checks as `npm run check` before every commit.
-exec npm run --silent check
+# Runs the same checks as `npm run check` before every commit, and the native sync check
+# when the commit touches what android/ is generated from.
+npm run --silent check || exit 1
+if git diff --cached --name-only | grep -qxE 'app\.json|package\.json|package-lock\.json'; then
+    npm run --silent check:native || exit 1
+fi

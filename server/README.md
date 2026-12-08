@@ -38,17 +38,21 @@ Deploying, the test database, and creating or deleting records there: `docs/agen
 
 ## Syncing the module into the lab branches
 
-Standard library only. Copies `server/lerm_mobile/` (as committed at the app repo's `HEAD`) unchanged into `lerm_mobile/` on each live lab branch of the lab repo: `knack17_lerm`, `lerm_structwel`, `lerm_nbml`, `lerm_geonyms`, `lerm_genstru`, `lerm_infra`. Each branch that changes gets one local commit; nothing is ever pushed. Review the commits, then push them yourself.
+Standard library only. Copies `server/lerm_mobile/` (as committed at the app repo's `HEAD`) unchanged into `lerm_mobile/` on each live lab branch of the lab repo: `knack17_lerm`, `lerm_structwel`, `lerm_nbml`, `lerm_geonyms`, `lerm_genstru`, `lerm_infra`. It fetches `origin` first and builds on what others pushed there. Each branch that changes gets one commit, then every branch is checked against `origin`. It pushes only with `--push`, and only when every branch checks out.
 
 ```sh
 python3 server/sync_lerm_mobile.py --lab-repo ~/Dev/odoo/demo17/demo17-practice-addon17 --dry-run   # report only
 python3 server/sync_lerm_mobile.py --lab-repo ~/Dev/odoo/demo17/demo17-practice-addon17             # all live labs
 python3 server/sync_lerm_mobile.py --lab-repo ... --branch lerm_nbml                             # just one (repeatable)
 python3 server/sync_lerm_mobile.py --lab-repo ... --overwrite lerm_nbml                          # approve replacing a differing copy
+python3 server/sync_lerm_mobile.py --lab-repo ... --push                                         # sync, check, then push
 ```
 
 What it does per branch, and what it refuses:
 
+- **Catching up with `origin` first.** A branch behind `origin/<branch>` is fast-forwarded to it (with its checked-out tree, if any). Earlier sync commits not yet on `origin` are dropped and redone on top, so a push that lost a race just needs a re-run. Any other commit of yours not on `origin` refuses the branch: rebase it onto `origin/<branch>` yourself, then re-run.
+- **The check against `origin`**, printed for every branch after syncing: how many commits it is ahead, that every commit on `origin` is still in it, that `lerm_mobile` is identical to the shared module, and any file it would delete or change outside `lerm_mobile/` when pushed. A branch missing `origin`'s commits or holding a different module is a `PROBLEM`, and the exit code is 1.
+- **`--push`** pushes, plainly and never forced, the branches that are ahead of `origin`. A failed or refused branch, or any `PROBLEM`, means nothing is pushed.
 - **Only `lerm_mobile/` changes.** The commit is built with git plumbing (`mktree` + `commit-tree` + `update-ref`), replacing just the top-level `lerm_mobile` entry of the branch's tree. Junk in the old copy (`__pycache__`, `.pyc`, `.DS_Store`) is dropped; a copy holding only junk (genstru) counts as no module, so the module is simply added.
 - **Up to date → no commit.** If the branch's `lerm_mobile` already equals the shared module, nothing happens; running twice makes no new commits.
 - **Branch only on the remote** (`origin/lerm_geonyms` etc.): a local branch tracking it is created first (`--remote` picks another remote). The commit goes on the local branch only.

@@ -1,5 +1,5 @@
 import ReportProgress, { useReportProgress } from '@/components/ReportProgress';
-import { useSelectionChoices, validChoice } from '@/lib/selection-choices';
+import { SAMPLE_CHOICE_FALLBACKS, SAMPLE_DEFAULTS, useSelectionChoices, validChoice } from '@/lib/selection-choices';
 import Many2oneSelect from '@/components/Many2oneSelect';
 import { COLORS } from '@/constants/colors';
 import { Ionicons } from '@expo/vector-icons';
@@ -78,28 +78,6 @@ const FIELD_NAMES = [
     'attachment_name'
 ];
 
-const SAMPLE_CONDITION_OPTIONS = [
-    { value: 'satisfactory', label: 'Satisfactory' },
-    { value: 'non_satisfactory', label: 'Non-Satisfactory' },
-];
-
-const SCOPE_OPTIONS = [
-    { value: 'nabl', label: 'NABL' },
-    { value: 'non_nabl', label: 'Non-NABL' },
-];
-
-const DAYS_CASTING_OPTIONS = [
-    { value: '1', label: '1 Days' },
-    { value: '3', label: '3 Days' },
-    { value: '7', label: '7 Days' },
-    { value: '14', label: '14 Days' },
-    { value: '21', label: '21 Days' },
-    { value: '28', label: '28 Days' },
-    { value: '45', label: '45 Days' },
-    { value: '56', label: '56 Days' },
-    { value: '112', label: '112 Days' },
-];
-
 function SelectionField({ label, options, value, onChange, readonly }: any) {
     return (
         <View style={styles.inputContainer}>
@@ -134,9 +112,7 @@ export default function SampleForm() {
     const features = useFeatures();
     const report = useReportProgress();
     // The lab's own choices; the lists above are only the fallback.
-    const { lists: choices, fromServer } = useSelectionChoices('lerm.srf.sample', {
-        sample_condition: SAMPLE_CONDITION_OPTIONS, scope: SCOPE_OPTIONS, days_casting: DAYS_CASTING_OPTIONS,
-    });
+    const { lists: choices, fromServer } = useSelectionChoices('lerm.srf.sample', SAMPLE_CHOICE_FALLBACKS);
 
     // Allotment Modal State
     const [allotmentModalVisible, setAllotmentModalVisible] = useState(false);
@@ -253,8 +229,8 @@ export default function SampleForm() {
         } else {
             setRecord({
                 state: '1-allotment_pending',
-                sample_condition: 'satisfactory',
-                scope: 'nabl',
+                sample_condition: SAMPLE_DEFAULTS.sample_condition,
+                scope: SAMPLE_DEFAULTS.scope,
                 sample_received_date: new Date().toISOString().split('T')[0],
             });
         }

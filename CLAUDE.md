@@ -10,7 +10,11 @@ Default five-role vocabulary (needs-triage, needs-info, ready-for-agent, ready-f
 
 ### Local lab server
 
-Before deploying `server/lerm_mobile` to knack17 on this machine, or creating or deleting any record on its database: see `docs/agents/local-lab-server.md`.
+Before deploying `server/lerm_mobile` to knack17 on this machine, or reading, creating or deleting any record on its database: see `docs/agents/local-lab-server.md`.
+
+### Releasing the app
+
+Before building an APK or a Play Store bundle, or changing `app.json`: see `docs/agents/release.md`.
 
 ### Checks
 

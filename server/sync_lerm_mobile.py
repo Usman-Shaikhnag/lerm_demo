@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Copy the shared lerm_mobile module into every live lab branch of the lab repo.
 
-One local commit per branch that changes; never pushes. See server/README.md.
+Fetches first and builds on what others pushed; one commit per branch that changes; checks every
+branch against origin; pushes only with --push. See server/README.md.
 """
 
 import argparse
@@ -156,6 +157,102 @@ def local_module_changes(tree):
     return [e[3:] for e in out.split("\0") if len(e) > 3 and not is_junk(e[3:])]
 
 
+def has_remote(lab, remote):
+    return remote in git(lab, "remote").split()
+
+
+def is_ancestor(lab, a, b):
+    return subprocess.run(["git", "-C", lab, "merge-base", "--is-ancestor", a, b],
+                          env=clean_env()).returncode == 0
+
+
+def is_sync_commit(lab, commit):
+    return bool(git(lab, "log", "-1", f"--format=%(trailers:key={TRAILER},valueonly)", commit).strip())
+
+
+def move_branch(lab, branch, old, new, reason):
+    """Point <branch> at <new>, carrying any working tree that has it checked out along, like a
+    branch switch would (git refuses if that would overwrite someone's uncommitted changes)."""
+    trees = checked_out_in(lab, branch)
+    for tree in trees:
+        git(tree, "read-tree", "-m", "-u", old, new)
+    git(lab, "update-ref", "-m", reason, f"refs/heads/{branch}", new, old)
+    return trees
+
+
+def catch_up(lab, branch, old, remote, dry_run):
+    """Bring <branch> level with <remote>/<branch> before syncing, so the sync builds on what others
+    pushed. Earlier sync commits not yet on the remote are dropped (the sync redoes them); any other
+    unpublished commit means a person must rebase. Returns the commit to build on, or None if refused."""
+    remote_ref = f"refs/remotes/{remote}/{branch}"
+    if not ref_exists(lab, remote_ref):
+        return old
+    theirs = git(lab, "rev-parse", "--verify", remote_ref).strip()
+    if is_ancestor(lab, theirs, old):
+        return old
+    mine = git(lab, "rev-list", f"{theirs}..{old}").split()
+    own_work = [c for c in mine if not is_sync_commit(lab, c)]
+    if own_work:
+        print(f"{branch}: REFUSED - {len(own_work)} commit(s) of your own are not on {remote} yet, and {remote} "
+              f"has moved on. Rebase them first (git rebase {remote}/{branch} where {branch} is checked "
+              f"out), then re-run\n")
+        return None
+    what = f"dropped {len(mine)} earlier sync commit(s), then " if mine else ""
+    if dry_run:
+        print(f"{branch}: would catch up with {remote}/{branch} ({what}fast-forward to {theirs[:10]})")
+        return theirs
+    move_branch(lab, branch, old, theirs, f"sync_lerm_mobile: catch up with {remote}")
+    print(f"{branch}: caught up with {remote}/{branch} ({what}now at {theirs[:10]})")
+    return theirs
+
+
+def verify(lab, branch, remote, shared_tree):
+    """(ok, report line): the branch keeps every commit of <remote>/<branch> and holds exactly the
+    shared module; names whatever else it would change on the remote, deletions first."""
+    remote_ref, ref = f"refs/remotes/{remote}/{branch}", f"refs/heads/{branch}"
+    if not ref_exists(lab, ref):
+        return True, f"{branch}: no local branch"
+    mine = git(lab, "rev-parse", ref).strip()
+    module_ok = module_tree_of(lab, mine) == shared_tree
+    if not ref_exists(lab, remote_ref):
+        return module_ok, f"{branch}: not on {remote} yet; lerm_mobile {'identical' if module_ok else 'DIFFERS'}"
+    theirs = git(lab, "rev-parse", remote_ref).strip()
+    kept = is_ancestor(lab, theirs, mine)
+    ahead = len(git(lab, "rev-list", f"{theirs}..{mine}").split())
+    line = (f"{branch}: {ahead} commit(s) ahead of {remote}, "
+            f"{remote + chr(39) + 's commits kept' if kept else 'MISSING commits that are on ' + remote}, "
+            f"lerm_mobile {'identical' if module_ok else 'DIFFERS from the shared module'}")
+    changes = [l.split("\t") for l in git(lab, "diff", "--name-status", "--no-renames", theirs, mine, "--",
+                                            ".", f":!{MODULE}").splitlines() if l]
+    deleted = [c[1] for c in changes if c[0] == "D"]
+    other = [c[1] for c in changes if c[0] != "D"]
+    if deleted:
+        line += "; deletes " + ", ".join(deleted)
+    if other:
+        line += "; also changes " + ", ".join(other)
+    return kept and module_ok, line
+
+
+def push(lab, branches, remote):
+    """Plain push (never forced) of the branches that are ahead of <remote>."""
+    ahead = [b for b in branches if ref_exists(lab, f"refs/heads/{b}") and (
+        not ref_exists(lab, f"refs/remotes/{remote}/{b}") or
+        git(lab, "rev-parse", f"refs/heads/{b}") != git(lab, "rev-parse", f"refs/remotes/{remote}/{b}"))]
+    if not ahead:
+        print("push: nothing to push")
+        return True
+    proc = subprocess.run(["git", "-C", lab, "push", "--porcelain", remote, *ahead], capture_output=True,
+                          text=True, env=clean_env())
+    for line in proc.stdout.splitlines():
+        if line.startswith(("*", " ", "!", "+", "-", "=")):
+            print(f"push: {line.strip()}")
+    if proc.returncode != 0:
+        print(f"push: FAILED - {proc.stderr.strip()}\n"
+              f"push: if someone pushed meanwhile, re-run: the sync catches up and redoes its commit")
+        return False
+    return True
+
+
 def sync_branch(lab, branch, shared, shared_tree, known, overwrite, remote="origin", dry_run=False):
     ref = f"refs/heads/{branch}"
     remote_ref = f"refs/remotes/{remote}/{branch}"
@@ -169,6 +266,9 @@ def sync_branch(lab, branch, shared, shared_tree, known, overwrite, remote="orig
         old = git(lab, "rev-parse", "--verify", remote_ref).strip()
     else:
         print(f"{branch}: SKIPPED - no local branch and no {remote}/{branch}")
+        return False
+    old = catch_up(lab, branch, old, remote, dry_run)
+    if old is None:
         return False
     current = module_tree_of(lab, old)
     if current == shared_tree:
@@ -205,12 +305,9 @@ def sync_branch(lab, branch, shared, shared_tree, known, overwrite, remote="orig
            f"Copied unchanged by server/sync_lerm_mobile.py; edit it in the app repo, not here.\n\n"
            f"{TRAILER}: {shared_tree}\nLerm-Mobile-Source: {shared.commit}\n")
     new = git(lab, "commit-tree", new_root, "-p", old, input=msg).strip()
-    for tree in trees:
-        # Fast-forward that working tree's index and files from old to new, like a branch switch would:
-        # only lerm_mobile/ differs between them, so nothing else in the tree is touched.
-        git(tree, "read-tree", "-m", "-u", old, new)
+    # Only lerm_mobile/ differs between old and new, so nothing else in a checked-out tree is touched.
+    for tree in move_branch(lab, branch, old, new, "sync_lerm_mobile"):
         print(f"{branch}: updated checked-out working tree {tree}")
-    git(lab, "update-ref", "-m", "sync_lerm_mobile", ref, new, old)
     print(f"{branch}: synced ({old[:10]} -> {new[:10]})")
     return True
 
@@ -228,20 +325,42 @@ def main(argv=None):
     ap.add_argument("--remote", default="origin",
                     help="remote whose branch to track when a live lab branch exists only there (default: origin)")
     ap.add_argument("--dry-run", action="store_true", help="report what would happen; change nothing")
+    ap.add_argument("--push", action="store_true",
+                    help="push the synced branches (plain push, never forced) once every one checks out")
     args = ap.parse_args(argv)
 
     lab = git(args.lab_repo, "rev-parse", "--show-toplevel").strip()
+    remote = has_remote(lab, args.remote)
+    if remote:
+        git(lab, "fetch", "--quiet", args.remote)
     shared = Shared(args.module)
     shared_tree = copy_tree(shared.repo, shared.tree, lab)
     known = shared.history()
     ok = True
-    for branch in args.branch or LIVE_BRANCHES:
+    branches = args.branch or LIVE_BRANCHES
+    for branch in branches:
         try:
             ok = sync_branch(lab, branch, shared, shared_tree, known, branch in args.overwrite, args.remote,
                                     args.dry_run) and ok
         except GitError as e:
             print(f"{branch}: FAILED - {e}")
             ok = False
+    if remote and not args.dry_run:
+        print(f"\nAgainst {args.remote}:")
+        for branch in branches:
+            good, line = verify(lab, branch, args.remote, shared_tree)
+            print(("  " if good else "  PROBLEM ") + line)
+            ok = good and ok
+    if args.push:
+        if args.dry_run:
+            print("push: dry run, nothing pushed")
+        elif not remote:
+            print(f"push: no remote {args.remote}; nothing pushed")
+            ok = False
+        elif not ok:
+            print("push: a branch above failed or has a problem; nothing pushed")
+        else:
+            ok = push(lab, branches, args.remote)
     return 0 if ok else 1
 
 

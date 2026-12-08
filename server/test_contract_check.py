@@ -4,6 +4,7 @@
 """
 
 import io
+import json
 import os
 import sys
 import tempfile
@@ -246,6 +247,45 @@ class PerRequestReport(unittest.TestCase):
         failures, _ = self.report({})
         reads = [r for r in cc.CONTRACT_REQUESTS if r not in cc.WRITE_REQUESTS and r not in cc.NOT_EXERCISED]
         self.assertEqual(failures, len(reads))
+
+
+class ModelFieldsServer:
+    """Answers /mobile/model_fields with given selection choices per model."""
+
+    def __init__(self, choices):
+        self.choices = choices   # model -> {field: [values]}
+
+    def call(self, route, params=None):
+        assert route == "/mobile/model_fields", route
+        fields = {name: {"type": "selection", "selection": [[v, v.title()] for v in values]}
+                  for name, values in self.choices.get(params["model"], {}).items()}
+        return {"success": True, "fields": fields, "layout": []}
+
+
+def app_choices():
+    with open(cc.APP_CHOICES) as f:
+        spec = json.load(f)
+    return spec["models"], {name: [v for v, _ in field["choices"]] for name, field in spec["fields"].items()}
+
+
+class SampleChoices(unittest.TestCase):
+    def test_a_lab_with_the_apps_choices_passes(self):
+        models, fields = app_choices()
+        detail = cc.check_sample_choices({"client": ModelFieldsServer({m: fields for m in models})})
+        self.assertIn("same as the app", detail)
+
+    def test_a_lab_with_its_own_choices_passes_and_names_them(self):
+        models, fields = app_choices()
+        own = dict(fields, sample_condition=["acceptable", "non_acceptable"])
+        detail = cc.check_sample_choices({"client": ModelFieldsServer({m: own for m in models})})
+        self.assertIn("sample_condition", detail)
+        self.assertIn("acceptable, non_acceptable", detail)
+
+    def test_a_lab_without_a_field_the_app_sends_fails(self):
+        models, fields = app_choices()
+        fewer = {k: v for k, v in fields.items() if k != "scope"}
+        with self.assertRaisesRegex(cc.CheckFailed, "scope"):
+            cc.check_sample_choices({"client": ModelFieldsServer({m: fewer for m in models})})
 
 
 if __name__ == "__main__":

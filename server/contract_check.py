@@ -336,6 +336,30 @@ def check_model_fields(ctx):
     return "%s: %d field(s)" % (model, len(fields))
 
 
+# The sample choice lists the app has built in (and the defaults it starts a sample with).
+APP_CHOICES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "constants", "sample-choices.json")
+
+
+@check("sample choices")
+def check_sample_choices(ctx):
+    """Every choice field the app sends on a sample exists on the lab, with choices (read-only).
+    A lab's own choices pass, since the app shows the lab's list, and are named so they're seen."""
+    with open(APP_CHOICES) as f:
+        spec = json.load(f)
+    missing, own = [], []
+    for model in spec["models"]:
+        fields = expect_success(ctx["client"].call("/mobile/model_fields", {"model": model}),
+                                "model_fields").get("fields") or {}
+        for name, app in spec["fields"].items():
+            lab = [str(value) for value, _ in (fields.get(name) or {}).get("selection") or []]
+            if not lab:
+                missing.append("%s.%s" % (model, name))
+            elif lab != [value for value, _ in app["choices"]]:
+                own.append("%s.%s: %s" % (model, name, ", ".join(lab)))
+    expect(not missing, "no choices on the lab for %s, which the app sends" % ", ".join(missing))
+    return "lab's own: " + "; ".join(own) if own else "same as the app's built-in lists"
+
+
 @check("onchange")
 def check_onchange(ctx):
     """Changing a field on an existing record answers the recomputed values without
